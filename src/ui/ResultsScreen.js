@@ -11,6 +11,7 @@
  * summaries.
  *
  */
+import { shareUrl } from '../platform/StartNg.js';
 import { formatDistance } from '../run/distance.js';
 
 export class ResultsScreen {
@@ -18,15 +19,17 @@ export class ResultsScreen {
   #fields;
   #title;
   #record;
+  #ranking;
+  #share;
 
-  constructor(root, { onRestart, onMenu, onLoadout } = {}) {
+  constructor(root, { onRestart, onMenu, onPanel } = {}) {
     this.#element = document.createElement('div');
     this.#element.className = 'screen results is-hidden';
     this.#element.setAttribute('role', 'dialog');
     this.#element.setAttribute('aria-label', 'Flight results');
     this.#element.innerHTML = `
       <div class="panel">
-        <p class="eyebrow">Flight ended</p>
+        <div class="results-pilot" data-role="pilot"></div>
         <h2 class="results-title">Aircraft destroyed</h2>
         <p class="results-record" data-role="record" hidden>New best distance</p>
         <div class="results-grid">
@@ -40,14 +43,17 @@ export class ResultsScreen {
           <div class="result"><span>Accuracy</span><b data-field="accuracy">0%</b></div>
         </div>
         <p class="results-payout" data-field="payout"></p>
+        <p class="results-ranking" role="status" hidden></p>
         <div class="results-actions">
           <button class="btn primary" type="button" data-action="again">Fly again</button>
           <button class="btn ghost" type="button" data-action="menu">Main menu</button>
+          <a class="btn ghost results-share" data-action="share" target="_blank" rel="noopener noreferrer"
+            href="https://x.com/intent/post">Share on X</a>
         </div>
         <div class="results-actions results-actions-secondary">
           <button class="btn ghost" type="button" data-action="hangar">Hangar</button>
           <button class="btn ghost" type="button" data-action="shop">Weapon shop</button>
-          <button class="btn ghost" type="button" data-action="leaderboard" disabled title="The start.ng leaderboard opens in stage 10">Leaderboard</button>
+          <button class="btn ghost" type="button" data-action="leaderboard">Leaderboard</button>
         </div>
       </div>
     `;
@@ -66,13 +72,15 @@ export class ResultsScreen {
 
     this.#title = this.#element.querySelector('.results-title');
     this.#record = this.#element.querySelector('[data-role="record"]');
+    this.#ranking = this.#element.querySelector('.results-ranking');
+    this.#share = this.#element.querySelector('[data-action="share"]');
 
     this.#element.querySelector('[data-action="again"]').addEventListener('click', () => onRestart?.());
     this.#element.querySelector('[data-action="menu"]').addEventListener('click', () => onMenu?.());
 
-    for (const action of ['hangar', 'shop']) {
+    for (const action of ['hangar', 'shop', 'leaderboard']) {
       const button = this.#element.querySelector(`[data-action="${action}"]`);
-      button.addEventListener('click', () => onLoadout?.(action, button));
+      button.addEventListener('click', () => onPanel?.(action, button));
     }
     root.append(this.#element);
   }
@@ -89,6 +97,7 @@ export class ResultsScreen {
       telemetry.reason === 'fuel' ? 'Out of fuel' : 'Aircraft destroyed';
 
     this.#fields.distance.textContent = formatDistance(telemetry.distance ?? 0);
+    this.#share.href = shareUrl(telemetry.distance);
     this.#fields.best.textContent = formatDistance(telemetry.bestDistance ?? 0);
     this.#record.hidden = !telemetry.newBest;
 
@@ -108,6 +117,11 @@ export class ResultsScreen {
     this.#fields.accuracy.textContent = `${Math.round((telemetry.accuracy ?? 0) * 100)}%`;
 
     this.#element.classList.remove('is-hidden');
+  }
+
+  setRanking(message) {
+    this.#ranking.hidden = !message;
+    this.#ranking.textContent = message;
   }
 
   hide() {

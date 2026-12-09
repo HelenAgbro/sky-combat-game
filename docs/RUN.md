@@ -69,7 +69,7 @@ to ten kilometres, then one decimal of a kilometre.
 It is shown where it is worth something: the menu says what to beat, the HUD turns the distance
 into the accent colour once the run passes it, and the summary prints it next to the run's own
 distance with a **New best distance** chip when it falls. `localStorage` is per browser and per
-device; the shared leaderboard is a start.ng feature (Stage 10), not this.
+device. The start.ng leaderboard stores the best ranked run separately.
 
 ## The difficulty ramp
 
@@ -164,8 +164,7 @@ number changed.
 
 ## What is deliberately absent
 
-- **A server-side record.** The best distance is local. start.ng identity and the shared
-  leaderboard are Stage 10.
+- **Cross-device wallet sync.** start.ng stores ranked results. The wallet and unlocks are device-local.
 - **Continues, extra lives, or a score multiplier.** One run, one ending.
 
 ## Wallet and loadout

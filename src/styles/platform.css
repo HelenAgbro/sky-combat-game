@@ -1,0 +1,250 @@
+/* start.ng identity and ranked flights */
+.pilot-card {
+  min-width: 0;
+  width: fit-content;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px;
+  border: 1px solid rgba(171, 195, 221, 0.24);
+  border-radius: 12px;
+  background: #101c29;
+  color: var(--ink);
+  text-align: left;
+}
+
+.pilot-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: #253747;
+  color: var(--accent);
+  font: 700 14px ui-monospace, monospace;
+}
+
+.pilot-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pilot-details {
+  display: grid;
+  min-width: 0;
+}
+
+.pilot-details strong,
+.pilot-details [data-pilot-account] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pilot-details strong {
+  font-size: 13px;
+}
+
+.pilot-details [data-pilot-account] {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pilot-signin {
+  display: inline-grid;
+  min-height: 44px;
+  padding-inline: 7px;
+  place-items: center;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.pilot-signin[hidden] {
+  display: none;
+}
+
+.menu-home {
+  display: inline-block;
+  padding-block: 10px;
+  min-height: 44px;
+  text-decoration: none;
+}
+
+.menu-home:hover {
+  text-decoration: underline;
+}
+
+.menu-pilot {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  max-width: min(340px, calc(100% - 40px));
+}
+
+.pilot-in-flight {
+  padding: 3px 8px 3px 3px;
+  gap: 6px;
+  min-height: 32px;
+}
+
+.pilot-in-flight .pilot-avatar {
+  flex-basis: 24px;
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+
+.pilot-in-flight .pilot-details {
+  max-width: 11rem;
+}
+
+.pilot-in-flight .pilot-details strong {
+  font-size: 11px;
+}
+
+.pilot-in-flight .pilot-details [data-pilot-account] {
+  font-size: 10px;
+}
+
+.hud-strip .pilot-card {
+  order: -1;
+}
+
+.results-pilot {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 11px;
+}
+
+.results-ranking {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.results-share {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+
+.leaderboard {
+  display: block;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: linear-gradient(122deg, rgba(6, 12, 21, 0.99), rgba(11, 22, 34, 0.95));
+}
+
+.leaderboard-inner {
+  width: min(100%, 960px);
+  margin-inline: auto;
+}
+
+.leaderboard-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 10px;
+  padding-bottom: 13px;
+  border-bottom: 1px solid rgba(171, 195, 221, 0.24);
+}
+
+.leaderboard-top .btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+.leaderboard-pilot {
+  min-width: 0;
+  justify-self: end;
+}
+
+#leaderboard-title {
+  font-size: clamp(30px, 6vw, 64px);
+  letter-spacing: -0.045em;
+  line-height: 1;
+  margin: 22px 0 10px;
+}
+
+.leaderboard-note,
+.leaderboard-status {
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.leaderboard-status {
+  margin-top: 24px;
+}
+
+.leaderboard-status:empty {
+  margin: 0;
+}
+
+.leaderboard table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 22px 0;
+  font-size: clamp(12px, 2.25vw, 16px);
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard :is(th, td) {
+  padding: 11px 7px;
+  border-bottom: 1px solid rgba(171, 195, 221, 0.24);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.leaderboard thead th {
+  color: var(--muted);
+  font-size: 0.8em;
+}
+
+.leaderboard thead th:first-child {
+  width: 10%;
+}
+
+.leaderboard thead th:nth-child(2),
+.leaderboard tbody th {
+  width: 32%;
+  text-align: left;
+}
+
+.leaderboard thead th:nth-child(3) {
+  width: 23%;
+}
+
+.leaderboard tbody .is-pilot {
+  background: rgba(216, 253, 113, 0.1);
+  color: var(--accent);
+}
+
+.leaderboard [data-action="retry-board"] {
+  margin-top: 13px;
+}
+
+@media (max-width: 480px) {
+  .leaderboard {
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  }
+
+  .leaderboard :is(th, td) {
+    padding-inline: 4px;
+  }
+
+  .results-share {
+    padding-inline: 14px;
+  }
+}

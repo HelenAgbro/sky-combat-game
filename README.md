@@ -4,10 +4,9 @@ A 3D aerial combat arcade game for [start.ng](https://start.ng) — third-person
 jet flight over sweeping scenery, with coins, power-ups, fuel, enemies and a public
 leaderboard ranked on distance.
 
-**Stage 9 status.** Flights now pass through five scenery zones, with engine sound,
-combat and pickup cues, and a more compact HUD. The hangar, weapon shop and local progression
-are available from the menu and flight results. Start.ng identity and the shared leaderboard
-are planned for Stage 10.
+**Stage 10 status.** The game supports start.ng pilot profiles, ranked flights and a
+distance leaderboard. Flights pass through five scenery zones. Finish a flight to
+bank coins for the hangar and weapon shop.
 
 > **The aircraft is temporary artwork.** No licensed model is available yet — the obvious
 > sources were checked and none of them has a detailed fighter under a licence this project
@@ -124,8 +123,7 @@ the short version:
   defeated, coins, score, time and accuracy; **Fly again** starts clean, keeps the record, and
   adds no listeners.
 - **Your best distance is kept** in `localStorage`, shown on the menu, in the HUD once you pass
-  it and on the summary, and never lowered. It is per browser. The shared start.ng leaderboard
-  is planned for Stage 10.
+  it and on the summary, and never lowered. It is per browser. The start.ng leaderboard keeps your best ranked flight separately.
 
 ## Hangar and weapon shop
 
@@ -140,6 +138,16 @@ the short version:
 - **Keep your loadout.** The wallet, unlocks and equipped items use a versioned local profile.
   The previous best-distance record still works. If the browser blocks storage, progress
   lasts for the current session.
+
+## Ranked flights
+
+On start.ng, your pilot card shows your character and account. Start a flight while
+signed in to submit its distance, collected coins and shootdowns when it ends.
+Distance ranks first, with coins and shootdowns as tie-breakers. The leaderboard
+accepts guest viewing. Guests and players outside start.ng can fly and bank coins locally.
+
+Open **Leaderboard** from the menu or results. **Share on X** opens a post with
+the finished distance and a link to the start.ng game page.
 
 ## The world
 
@@ -206,16 +214,16 @@ the result.
 ## Testing
 
 ```bash
-npm run test:unit         # 126 unit tests: flight model, state machine, quality tiers,
+npm run test:unit         # 128 unit tests: flight model, state machine, quality tiers,
                           # cloud and island layout, zone blending, collisions, the distance
                           # ramp, spawn placement, enemy patterns, the object pool, fuel, the
                           # power-up clocks, coin patterns, pickups, the odometer, the local
                           # record, assets, data
 npm run smoke             # opens dist/ in headless Chrome, flies, screenshots, fails on errors
-npm run test:acceptance   # 15 browser checks: framing at six viewport shapes, resize, the WebGL
+npm run test:acceptance   # 16 browser checks: framing at six viewport shapes, resize, the WebGL
                           # failure path, keyboard and touch, pause, smoothness, the scene's
                           # resource budget, a full zone transition, the fight, coins/fuel/
-                          # power-ups, replay, loadout purchases, the scenery route and audio preference
+                          # power-ups, replay, purchases, scenery, audio and mocked start.ng integration
 npm test                  # all three
 ```
 
@@ -251,7 +259,7 @@ browser by hand.
 3. The first time only: `npm run startng:check`, fix anything it reports, then
    `npm run startng:publish` and open the `approve_url` it prints.
 
-The game is published as **`sky-combat`** and plays at <https://sky-combat.start.ng>.
+The start.ng publication name is **`sky-combat`**, with the address <https://sky-combat.start.ng>.
 
 ## Project structure
 
@@ -277,6 +285,7 @@ src/
                       Loading.js, FatalPanel.js, PerfReadout.js
   data/               aircraft.js, enemies.js, zones.js, powerups.js, weapons.js
   progression/        pilot wallet, owned gear and the equipped loadout
+  platform/           start.ng identity, score submission, leaderboard and sharing
   styles/             main.css, screens.css, hud.css
 public/               copied verbatim into dist/: startng.json, cover.png, favicon.svg, models/
 assets/               source art (licensed .glb masters) — never shipped
@@ -313,8 +322,8 @@ continuous world, **[docs/COMBAT.md](docs/COMBAT.md)** for the fight,
 | 6 | Enemies, projectiles, obstacles and combat | done |
 | 7 | Coins, fuel, power-ups, and the run lifecycle: distance, difficulty, pause, game over, replay | done |
 | 8 | Hangar, unlocks, weapon shop, local progression | done |
-| 9 | Scenery zones art pass, audio, interface polish, optimisation | **this build** |
-| 10 | start.ng identity, profile card, leaderboard, publish | next |
+| 9 | Scenery zones art pass, audio, interface polish, optimisation | done |
+| 10 | start.ng identity, profile card, leaderboard, publish | **this build** |
 
 ## Licence
 

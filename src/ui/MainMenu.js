@@ -12,15 +12,16 @@ export class MainMenu {
   #aircraftLine;
   #best;
 
-  constructor(root, { onStart, onLoadout, onPerf, onSound } = {}) {
+  constructor(root, { onStart, onPanel, onPerf, onSound } = {}) {
     this.#root = root;
 
     this.#element = document.createElement('div');
     this.#element.className = 'screen menu';
     this.#element.innerHTML = `
+      <div class="menu-pilot" data-role="pilot"></div>
       <div class="menu-inner" data-enter>
         <div class="menu-copy">
-          <p class="eyebrow">start.ng</p>
+          <a class="eyebrow menu-home" href="https://start.ng">← start.ng</a>
           <h1 class="wordmark">SKY <span>COMBAT</span></h1>
           <p class="tagline">Fly, fight and chase the greatest distance.</p>
           <div class="menu-actions">
@@ -30,6 +31,7 @@ export class MainMenu {
           </div>
           <p class="menu-best" data-role="best">No flight recorded yet</p>
           <div class="menu-utilities">
+            <button class="menu-perf" type="button" data-action="leaderboard">Leaderboard</button>
             <button class="menu-perf" type="button" data-action="sound" aria-pressed="true">Sound on</button>
             <button class="menu-perf" type="button" data-action="perf">Performance</button>
           </div>
@@ -42,9 +44,9 @@ export class MainMenu {
     this.#best = this.#element.querySelector('[data-role="best"]');
 
     this.#element.querySelector('[data-action="start"]').addEventListener('click', () => onStart?.());
-    for (const action of ['hangar', 'shop']) {
+    for (const action of ['hangar', 'shop', 'leaderboard']) {
       const button = this.#element.querySelector(`[data-action="${action}"]`);
-      button.addEventListener('click', () => onLoadout?.(action, button));
+      button.addEventListener('click', () => onPanel?.(action, button));
     }
 
     this.#element.querySelector('[data-action="perf"]').addEventListener('click', () => onPerf?.());

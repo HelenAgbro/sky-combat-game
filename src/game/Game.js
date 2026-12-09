@@ -72,7 +72,7 @@ export class Game {
    * camera watched afterwards. `null` while no run has ended since the last start.
    */
   #summary = null;
-  #loadoutReturn = null;
+  #panelReturn = null;
   #aircraftById = new Map();
   #aircraftLoading = new Map();
   #preview = null;
@@ -283,19 +283,19 @@ export class Game {
     this.cameraRig.snap(this.aircraft);
   }
 
-  openLoadout(screen) {
-    if (screen !== STATES.HANGAR && screen !== STATES.SHOP) return false;
+  openMenuPanel(screen) {
+    if (![STATES.HANGAR, STATES.SHOP, STATES.LEADERBOARD].includes(screen)) return false;
     if (!this.state.can(screen) && !this.state.is(screen)) return false;
-    if (this.state.is(STATES.MENU, STATES.RESULTS)) this.#loadoutReturn = this.state.current;
+    if (this.state.is(STATES.MENU, STATES.RESULTS)) this.#panelReturn = this.state.current;
     if (!this.state.is(screen)) this.#loadoutVisit += 1;
     this.profile.refresh();
     return this.state.set(screen);
   }
 
-  closeLoadout() {
-    if (!this.state.is(STATES.HANGAR, STATES.SHOP)) return false;
-    const destination = this.#loadoutReturn ?? STATES.MENU;
-    this.#loadoutReturn = null;
+  closeMenuPanel() {
+    if (!this.state.is(STATES.HANGAR, STATES.SHOP, STATES.LEADERBOARD)) return false;
+    const destination = this.#panelReturn ?? STATES.MENU;
+    this.#panelReturn = null;
     this.#loadoutVisit += 1;
     if (destination === STATES.MENU) {
       const player = this.#aircraftById.get(this.profile.equipped('aircraft'));
@@ -419,6 +419,7 @@ export class Game {
     this.pickups?.reset();
     this.accumulator = 0;
     if (!this.state.set(STATES.FLYING)) return false;
+    this.emit('flightStarted');
     this.#run();
     return true;
   }
@@ -476,7 +477,7 @@ export class Game {
   toMenu() {
     if (!this.state.is(STATES.MENU) && !this.state.can(STATES.MENU)) return false;
     this.#summary = null;
-    this.#loadoutReturn = null;
+    this.#panelReturn = null;
     this.#loadoutVisit += 1;
     this.#applyLoadout(this.#aircraftById.get(this.profile.equipped('aircraft')) ?? this.aircraft);
     this.run?.reset();
@@ -546,7 +547,7 @@ export class Game {
     this.aircraft.sync(this.accumulator / step);
     this.aircraft.updateEffects(dt);
 
-    if (!this.state.is(STATES.PAUSED, STATES.HANGAR, STATES.SHOP)) this.zones.update(dt);
+    if (!this.state.is(STATES.PAUSED, STATES.HANGAR, STATES.SHOP, STATES.LEADERBOARD)) this.zones.update(dt);
     const focus = this.aircraft.renderPosition;
     this.sky.update(this.camera);
     this.lighting.update(this.sky.sunDirection, focus);
@@ -562,7 +563,7 @@ export class Game {
 
   #simulate(step) {
     // A paused or failed game holds its last state; everything else keeps flying.
-    if (this.state.is(STATES.PAUSED, STATES.HANGAR, STATES.SHOP, STATES.ERROR)) return;
+    if (this.state.is(STATES.PAUSED, STATES.HANGAR, STATES.SHOP, STATES.LEADERBOARD, STATES.ERROR)) return;
 
     // Flying is the player's aircraft, the fight and what the run has collected; the menu
     // backdrop flies itself.

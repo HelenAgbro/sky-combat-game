@@ -1,9 +1,8 @@
 # start.ng platform notes
 
-Everything in this file comes from the official documentation at
-<https://start.ng/docs.md> (read in full) and from the live API, checked while building
-Stage 2. It is the reference the project is built against — where this file and the
-code disagree, the documentation wins.
+The [official start.ng documentation](https://start.ng/docs.md) defines the hosting,
+identity and leaderboard contracts. Sky Combat uses the manual connect-page integration.
+The game generates its own interface and posts messages to the start.ng connection frame.
 
 ## How a game is hosted
 
@@ -13,7 +12,7 @@ code disagree, the documentation wins.
   `dist/`, `build/`, `docs/`, `out/` — in that order.
 - A source `index.html` that loads `/src/main.js` is refused with **`needs_build`**.
 - The game is served at `<name>.start.ng`, and **every push to the published branch
-  updates it automatically** within a minute or two.
+  is eligible for an automatic update** after the platform validates it.
 
 ## Rules for files
 
@@ -67,11 +66,16 @@ start.ng owns sign-in, and every game shows the player's character.
 - The connect page only answers games served from `*.start.ng`, so local play must
   fall back to offline/guest without stalling.
 - `GET /games/{game}/player` (HTTP API) returns `{ id, name, style }` — **no `face` and
-  no `account`**. The profile card the docs require needs both, so the connect page is
-  the only documented way to satisfy it. That is why this game uses the connect page.
-- Guests see the guest look (`guest`) and a sign-in button. `?guest` in the address
-  means the player already chose guest on start.ng's homepage — do not ask again.
-- Ask again on `visibilitychange` and `focus`: the player may have signed in or out.
+  no `account`**. Sky Combat uses the connect page to display the documented face and account.
+- Guests see the guest look and a passive sign-in link. A player who opens `?guest` can
+  go straight into a flight.
+- The game refreshes on focus and visibility changes. It records the signed-in pilot when
+  a flight starts, then refreshes identity before saving the frozen result. A guest flight or
+  a flight whose account changed stays local.
+- The ranked payload contains distance in metres, collected coins and kills. Wallet payouts,
+  local records and aircraft purchases stay on the device.
+- The board can use the public HTTP endpoint for read-only access outside the game host.
+  A failed request shows an unavailable state with a retry. Normal play continues offline.
 
 ## Publishing
 
@@ -81,7 +85,7 @@ POST https://api.start.ng/games/publish   { "repo_url": "...", "name": "...", "b
 ```
 
 - First publish of a repo → **202** with an `approve_url` a human opens **once**.
-- After that → **200**, and pushes update the game by themselves.
+- After approval, subsequent updates can return **200**. Pushes must still pass the platform checks.
 - `name` is optional and defaults to the repo name. `sky-combat-game` would publish as
   `sky-combat-game`, so the name is passed explicitly: **`sky-combat`** → `sky-combat.start.ng`.
 - Errors worth knowing: `needs_build`, `no_index`, `password_field`, `obfuscated_code`,
@@ -103,8 +107,8 @@ POST https://api.start.ng/games/publish   { "repo_url": "...", "name": "...", "b
    warning and no dependency on another host.
 6. **`startng.json` and `cover.png` live in `public/`**, which Vite copies into
    `dist/` so they sit next to the built `index.html`.
-7. **No password field, no external links, no redirects** — those are refusal
-   reasons, and the game has no reason to want them.
+7. **Platform navigation is player-initiated.** The menu links to start.ng, sign-in uses
+   the platform return link, and results link to the X composer with the game's start.ng page.
 8. **`__PACKED_MODELS__` is injected at build time** so the game only fetches model
    payloads that exist. A speculative fetch would log a 404 in the player's console.
 
@@ -115,8 +119,9 @@ POST https://api.start.ng/games/publish   { "repo_url": "...", "name": "...", "b
 - [x] `startng.json` with the three columns, copied into `dist/`
 - [x] `cover.png` (16:10, 1600×1000) next to `index.html`
 - [x] Public GitHub repo, pushed
-- [ ] `startng:whoami` on load with `e.origin` checked — **Stage 9**
-- [ ] Profile card with the player's face, name and `@account` — **Stage 9**
-- [ ] Guest look and a sign-in button — **Stage 9**
+- [x] `startng:whoami` on load with origin, frame source and request ID checked
+- [x] Profile card with the player's face, name and `@account`
+- [x] Guest look, sign-in link and public leaderboard
+- [x] Visible start.ng back link and Share on X from results
 - [ ] `POST /games/check` clean — run `npm run startng:check`
 - [ ] Published with `npm run startng:publish`, `approve_url` opened once

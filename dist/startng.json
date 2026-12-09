@@ -1,9 +1,28 @@
 {
   "leaderboard": {
     "stats": [
-      { "key": "distance", "label": "Distance (m)", "order": "highest" },
-      { "key": "coins", "label": "Coins", "order": "highest" },
-      { "key": "kills", "label": "Shootdowns", "order": "highest" }
+      {
+        "key": "distance",
+        "label": "Distance (m)",
+        "order": "highest"
+      },
+      {
+        "key": "coins",
+        "label": "Coins",
+        "order": "highest"
+      },
+      {
+        "key": "kills",
+        "label": "Shootdowns",
+        "order": "highest"
+      }
     ]
-  }
+  },
+  "description": "Fly a fighter through five scenery zones, refuel mid-flight and see how far you can go. Bank coins to unlock aircraft and cannons.",
+  "controls": [
+    "W/S or up/down arrows to climb and dive.",
+    "A/D or left/right arrows to bank and turn. Q/E for fine aiming.",
+    "Space to fire, Shift to boost, P or Escape to pause.",
+    "On a phone, use the stick and the Fire, Boost and Pause buttons."
+  ]
 }

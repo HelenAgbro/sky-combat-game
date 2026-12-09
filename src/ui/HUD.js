@@ -47,7 +47,7 @@ export class HUD {
           <b data-field="fuel">100</b><i>%</i>
         </div>
       </div>
-      <div class="hud-strip">
+      <div class="hud-strip" data-role="pilot">
         <p class="hud-zone" data-field="zone" role="status"></p>
         <div class="hud-powers" data-role="powers"></div>
       </div>
@@ -273,6 +273,10 @@ export class HUD {
       return telemetry.altitude < 200 ? 'Low altitude — pull up' : 'Ceiling reached — level off';
     }
     return null;
+  }
+
+  get pilotSlot() {
+    return this.#element.querySelector('[data-role="pilot"]');
   }
 
   show() {

@@ -9,13 +9,17 @@ import './styles/main.css';
 import './styles/screens.css';
 import './styles/hud.css';
 import './styles/loadout.css';
+import './styles/platform.css';
 import { FlightAudio } from './audio/FlightAudio.js';
 import { RUN } from './game/config.js';
 import { Game } from './game/Game.js';
 import { STATES } from './game/GameState.js';
+import { StartNg } from './platform/StartNg.js';
 import { InputManager } from './systems/InputManager.js';
 import { FatalPanel } from './ui/FatalPanel.js';
 import { HUD } from './ui/HUD.js';
+import { LeaderboardScreen } from './ui/LeaderboardScreen.js';
+import { PilotCard } from './ui/PilotCard.js';
 import { LoadoutScreen } from './ui/LoadoutScreen.js';
 import { Loading } from './ui/Loading.js';
 import { MainMenu } from './ui/MainMenu.js';
@@ -35,6 +39,7 @@ const loading = new Loading(ui);
 const perf = new PerfReadout(ui);
 const input = new InputManager();
 const audio = new FlightAudio();
+const platform = new StartNg();
 
 function keepMenuButtonKeys(event) {
   if (event.code === 'Space' && event.target.closest?.('.menu button, .pause button, .results button')) {
@@ -51,7 +56,11 @@ let pauseScreen = null;
 let results = null;
 let touch = null;
 let loadout = null;
-let loadoutOpener = null;
+let panelOpener = null;
+let leaderboard = null;
+let pilotCard = null;
+let pilotAtStart = null;
+let rankedResult = null;
 let lowFuel = false;
 
 /** The single place that decides what the player can see. */
@@ -66,9 +75,12 @@ function applyScreens(state) {
     menu?.setAircraft(game.aircraft.aircraft.name, game.aircraft.source);
   } else menu?.hide();
 
+  const origin = panelOpener?.closest('.results') ? 'results' : 'menu';
+  if (state === STATES.LEADERBOARD) leaderboard?.show(origin);
+  else leaderboard?.hide();
+
   if (state === STATES.HANGAR || state === STATES.SHOP) {
-    loadout?.show(state === STATES.HANGAR ? 'aircraft' : 'weapon',
-      loadoutOpener?.closest('.results') ? 'results' : 'menu');
+    loadout?.show(state === STATES.HANGAR ? 'aircraft' : 'weapon', origin);
   } else {
     loadout?.hide();
   }
@@ -79,8 +91,18 @@ function applyScreens(state) {
   if (paused) pauseScreen?.show();
   else pauseScreen?.hide();
 
-  if (finished) results?.show(game.telemetry());
-  else results?.hide();
+  if (finished) {
+    results?.show(game.telemetry());
+    results?.setRanking(rankedResult?.message ?? '');
+  } else {
+    results?.hide();
+  }
+
+  if (state === STATES.MENU) pilotCard?.mount(menu.element.querySelector('[data-role="pilot"]'));
+  else if (finished) pilotCard?.mount(results.element.querySelector('[data-role="pilot"]'));
+  else if (flying || paused) pilotCard?.mount(hud.pilotSlot, true);
+  else if (state === STATES.LEADERBOARD) pilotCard?.mount(leaderboard.pilotSlot);
+  else pilotCard?.mount(null);
 
   // Keep the touch pause button available without flight controls covering the dialog.
   if (flying || paused) touch?.show(paused);
@@ -111,14 +133,35 @@ function syncAudioVisibility() {
   audio.setActive(Boolean(game?.state.is(STATES.FLYING)) && !document.hidden);
 }
 
-function openLoadout(screen, opener) {
-  loadoutOpener = opener;
-  if (!game.openLoadout(screen)) loadoutOpener = null;
+function openPanel(screen, opener) {
+  panelOpener = opener;
+  if (!game.openMenuPanel(screen)) panelOpener = null;
 }
 
-function closeLoadout() {
-  if (game.closeLoadout()) loadoutOpener?.focus({ preventScroll: true });
-  loadoutOpener = null;
+function closePanel() {
+  if (game.closeMenuPanel()) panelOpener?.focus({ preventScroll: true });
+  panelOpener = null;
+}
+
+function saveRanking(summary) {
+  const pending = { message: pilotAtStart ? 'Saving ranked flight…'
+    : platform.hosted ? 'Guest flight · saved on this device' : 'Local flight · ranked play is on start.ng' };
+  rankedResult = pending;
+  results.setRanking(pending.message);
+  if (!pilotAtStart) return;
+
+  platform.saveRun(summary, pilotAtStart).then((saved) => {
+    if (rankedResult !== pending) return;
+    if (saved.state === 'saved') {
+      const rank = Number.isSafeInteger(saved.rank) && saved.rank > 0 ? ` · rank #${saved.rank}` : '';
+      pending.message = (saved.improved ? 'New ranked best' : 'Your ranked best stands') + rank;
+    } else if (saved.state === 'changed') {
+      pending.message = 'Account changed · this flight was saved locally';
+    } else {
+      pending.message = 'Ranked save unavailable · this flight was saved locally';
+    }
+    if (game.state.is(STATES.RESULTS)) results.setRanking(pending.message);
+  });
 }
 
 function showMenu() {
@@ -169,11 +212,11 @@ async function boot() {
     const wantsTouch = shouldShowTouchControls(params);
 
     menu = new MainMenu(ui, {
-      onStart: startFlight, onLoadout: openLoadout, onPerf: () => perf.toggle(), onSound: toggleSound,
+      onStart: startFlight, onPanel: openPanel, onPerf: () => perf.toggle(), onSound: toggleSound,
     });
     loadout = new LoadoutScreen(ui, game.profile, {
-      onBack: closeLoadout,
-      onSection: (kind) => game.openLoadout(kind === 'aircraft' ? STATES.HANGAR : STATES.SHOP),
+      onBack: closePanel,
+      onSection: (kind) => game.openMenuPanel(kind === 'aircraft' ? STATES.HANGAR : STATES.SHOP),
       onChoose: (kind, id) => game.chooseLoadout(kind, id),
       onPreview: (id, canvas) => game.previewAircraft(id, canvas),
     });
@@ -190,8 +233,15 @@ async function boot() {
     });
     results = new ResultsScreen(ui, {
       onRestart: startFlight,
-      onLoadout: openLoadout,
+      onPanel: openPanel,
       onMenu: () => game.toMenu(),
+    });
+
+    leaderboard = new LeaderboardScreen(ui, platform, closePanel);
+    pilotCard = new PilotCard(platform);
+    platform.start((player) => {
+      pilotCard.setPlayer(player);
+      leaderboard.setPlayer(player);
     });
 
     if (wantsTouch) createTouchControls();
@@ -224,7 +274,12 @@ async function boot() {
     game.on('coin', () => audio.cue('coin'));
     game.on('refuelled', () => audio.cue('fuel'));
     game.on('powerup', () => audio.cue('powerup'));
+    game.on('flightStarted', () => {
+      pilotAtStart = platform.player?.user?.id ?? null;
+      rankedResult = null;
+    });
     game.on('destroyed', (telemetry) => {
+      saveRanking(telemetry);
       audio.cue('results');
       menu.setBest(telemetry.bestDistance);
     });
@@ -275,6 +330,10 @@ async function boot() {
         hud?.dispose();
         pauseScreen?.dispose();
         results?.dispose();
+        rankedResult = null;
+        platform.dispose();
+        pilotCard?.dispose();
+        leaderboard?.dispose();
         loadout?.dispose();
         menu?.dispose();
         perf.dispose();

@@ -20,7 +20,8 @@
  *      while the local record survives it;
  *  13. renderer cleanup stops the loop and releases its resources without throwing;
  *  14. a flight funds an aircraft and weapon purchase, and its loadout survives reload;
- *  15. the distance route, audio startup, mute and pause hold.
+ *  15. the distance route, audio startup, mute and pause hold;
+ *  16. start.ng profile, authenticated score and public rankings.
  *
  * This is not decoration. Check 1 caught the wingtips leaving the frame on a phone while
  * the camera offset was a fixed distance; check 8 is what would catch a scene that leaks
@@ -1499,8 +1500,8 @@ async function main() {
     if (ending.shownBest !== formatDistance(ending.bestDistance)) {
       problems.push(`the panel showed "${ending.shownBest}" as the best`);
     }
-    if (ending.placeholders.join() !== 'false,false,true') {
-      problems.push('results navigation did not enable hangar and shop and disable leaderboard');
+    if (ending.placeholders.some(Boolean)) {
+      problems.push('results did not enable hangar, shop and leaderboard navigation');
     }
 
     if (replay.state !== 'flying') problems.push(`Fly again left the game in "${replay.state}"`);
@@ -1755,6 +1756,130 @@ async function main() {
     if (routeErrors.length) problems.push(`Stage 9 page errors: ${routeErrors.join(', ')}`);
     console.log('   all five skies visited, route held in pause, sound preference survived reload');
     await route.close();
+
+    // ---------------------------------------------------------------- Stage 10
+    console.log('\n16. Can start.ng identify the player, save a flight and display rankings?');
+    const stage10 = await browser.newPage({ viewport: { width: 360, height: 780 } });
+    const platformErrors = [];
+    stage10.on('pageerror', (error) => platformErrors.push(error.message));
+    await stage10.route('https://sky-combat.start.ng/**', async (intercept) => {
+      const asset = new URL(intercept.request().url());
+      const response = await intercept.fetch({ url: base + asset.pathname + asset.search });
+      await intercept.fulfill({ response });
+    });
+    await stage10.route('https://start.ng/connect', (intercept) => intercept.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><script>
+        window.requests = [];
+        window.account = 42;
+        const face = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO48bcQAAT3AkdCOYyyAAAAAElFTkSuQmCC';
+        addEventListener('message', (event) => {
+          if (event.origin !== 'https://sky-combat.start.ng' || event.source !== parent) return;
+          const request = event.data;
+          window.requests.push(request);
+          let reply;
+          if (request.type === 'startng:whoami') {
+            reply = { type: 'startng:user', user: window.account
+              ? { id: window.account, name: 'Test Pilot', account: 'testpilot', face } : null,
+              guest: { name: 'Guest', face } };
+          } else if (request.type === 'startng:score') {
+            reply = { type: 'startng:scoreSaved', ok: true, result: { rank: 2, improved: true } };
+          } else if (request.type === 'startng:leaderboard') {
+            reply = { type: 'startng:leaderboardData', ok: true, entries: [
+              { rank: 1, player_id: 7, name: '<Leader>', stats: { distance: 9000, coins: 4, kills: 3 } },
+              { rank: 2, player_id: 42, name: 'Test Pilot', stats: { distance: 2300, coins: 3, kills: 0 } }
+            ] };
+          }
+          if (!reply) return;
+          const wrongReply = reply.type === 'startng:user'
+            ? { ...reply, user: { id: 999, name: 'Wrong request', account: 'wrong' } } : reply;
+          parent.postMessage({ ...wrongReply, requestId: 'wrong-id' }, event.origin);
+          setTimeout(() => parent.postMessage({ ...reply, requestId: request.requestId }, event.origin), 35);
+        });
+      <\/script>`,
+    }));
+    await stage10.goto('https://sky-combat.start.ng/#startng_session=unused-test-token');
+    await stage10.waitForFunction(() => window.__sky?.ready);
+    await stage10.waitForFunction(() => document.querySelector('[data-pilot-account]')?.textContent === '@testpilot');
+    await stage10.waitForFunction(() => document.querySelector('.pilot-avatar img')?.naturalWidth === 1
+      && !document.querySelector('.pilot-avatar img').hidden);
+    if (new URL(stage10.url()).hash) problems.push('the unused session fragment remained in the URL');
+    const connect = stage10.frames().find((frame) => frame.url() === 'https://start.ng/connect');
+
+    await stage10.click('.menu [data-action="leaderboard"]');
+    const rank = stage10.locator('.leaderboard tbody .is-pilot');
+    await rank.waitFor();
+    if (!(await rank.textContent()).includes('Test Pilot (you)')
+        || (await stage10.locator('.leaderboard tbody tr').first().locator('th').textContent()) !== '<Leader>') {
+      problems.push('the leaderboard did not mark the signed-in row or escape names');
+    }
+    if (await stage10.locator('.leaderboard').evaluate((screen) => screen.scrollWidth > screen.clientWidth)) {
+      problems.push('the leaderboard overflows the phone viewport');
+    }
+    await stage10.keyboard.press('Escape');
+    await stage10.click('.menu [data-action="start"]');
+    await stage10.evaluate(() => {
+      const game = window.__sky.game;
+      game.aircraft.controller.distance = 2300;
+      game.run.addCoins(3);
+      game.aircraft.controller.fuel = 0;
+    });
+    await stage10.waitForFunction(() => document.querySelector('.results-ranking')?.textContent.includes('rank #2'));
+    const sent = await connect.evaluate(() => window.requests.filter(({ type }) => type === 'startng:score'));
+    if (sent.length !== 1 || sent[0].stats.distance < 2300 || sent[0].stats.coins !== 3 || sent[0].stats.kills !== 0
+        || Object.keys(sent[0].stats).length !== 3) {
+      problems.push('the finished flight did not submit exactly the configured stats once');
+    }
+    const share = new URL(await stage10.locator('.results [data-action="share"]').getAttribute('href'));
+    if (share.origin !== 'https://x.com' || !share.searchParams.get('text')?.includes('Sky Combat')
+        || share.searchParams.get('url') !== 'https://start.ng/games/sky-combat') {
+      problems.push('the Share on X link did not include the result and game page');
+    }
+    await stage10.click('.results [data-action="leaderboard"]');
+    await stage10.click('.leaderboard [data-action="back"]');
+    await stage10.waitForSelector('.results:not(.is-hidden)');
+    if (!(await stage10.locator('.results-ranking').textContent()).includes('rank #2')) {
+      problems.push('returning from the leaderboard lost the ranked result');
+    }
+
+    await stage10.click('.results [data-action="again"]');
+    await connect.evaluate(() => { window.account = 73; });
+    await stage10.evaluate(() => { window.__sky.game.aircraft.controller.fuel = 0; });
+    await stage10.waitForFunction(() => document.querySelector('.results-ranking')?.textContent.includes('Account changed'));
+    await connect.evaluate(() => { window.account = 0; });
+    await stage10.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const guestSignIn = stage10.locator('.results [data-action="sign-in"]');
+    await guestSignIn.waitFor();
+    const signIn = new URL(await guestSignIn.getAttribute('href'));
+    if (signIn.origin !== 'https://start.ng'
+        || signIn.searchParams.get('return_to') !== 'https://sky-combat.start.ng/') {
+      problems.push('the guest sign-in link had the wrong return address');
+    }
+    await stage10.click('.results [data-action="again"]');
+    await stage10.evaluate(() => { window.__sky.game.aircraft.controller.fuel = 0; });
+    await stage10.waitForFunction(() => document.querySelector('.results-ranking')?.textContent.includes('Guest flight'));
+    if (await connect.evaluate(() => window.requests.filter(({ type }) => type === 'startng:score').length) !== 1) {
+      problems.push('an account change or guest flight submitted a ranked score');
+    }
+    if (platformErrors.length) problems.push(`start.ng page errors: ${platformErrors.join(', ')}`);
+    console.log('   profile shown, ranked result saved once, guests and changed accounts stayed local');
+    await stage10.close();
+
+    const offline = await browser.newPage({ viewport: { width: 320, height: 640 } });
+    let attempts = 0;
+    await offline.route('https://api.start.ng/games/sky-combat/leaderboard?*', (intercept) => {
+      attempts += 1;
+      if (attempts === 1) return intercept.abort('failed');
+      return intercept.fulfill({ json: [], headers: { 'access-control-allow-origin': '*' } });
+    });
+    await offline.goto(base);
+    await offline.waitForFunction(() => window.__sky?.ready);
+    await offline.click('.menu [data-action="leaderboard"]');
+    await offline.locator('.leaderboard [data-action="retry-board"]').waitFor();
+    await offline.click('.leaderboard [data-action="retry-board"]');
+    await offline.waitForFunction(() => document.querySelector('.leaderboard-status')?.textContent === 'No ranked flights yet.');
+    if (await offline.locator('iframe').count() !== 0) problems.push('offline play opened the identity bridge');
+    await offline.close();
 
     console.log(`\n${problems.length === 0 ? 'ALL CHECKS PASSED' : `${problems.length} PROBLEM(S):`}`);
     for (const problem of problems) console.log(`   - ${problem}`);
