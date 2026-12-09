@@ -8,11 +8,13 @@
 import './styles/main.css';
 import './styles/screens.css';
 import './styles/hud.css';
+import './styles/loadout.css';
 import { Game } from './game/Game.js';
 import { STATES } from './game/GameState.js';
 import { InputManager } from './systems/InputManager.js';
 import { FatalPanel } from './ui/FatalPanel.js';
 import { HUD } from './ui/HUD.js';
+import { LoadoutScreen } from './ui/LoadoutScreen.js';
 import { Loading } from './ui/Loading.js';
 import { MainMenu } from './ui/MainMenu.js';
 import { PauseScreen } from './ui/PauseScreen.js';
@@ -31,12 +33,22 @@ const loading = new Loading(ui);
 const perf = new PerfReadout(ui);
 const input = new InputManager();
 
+function keepMenuButtonKeys(event) {
+  if (event.code === 'Space' && event.target.closest?.('.menu button, .results button')) {
+    event.stopPropagation();
+  }
+}
+
+ui.addEventListener('keydown', keepMenuButtonKeys);
+
 let game = null;
 let menu = null;
 let hud = null;
 let pauseScreen = null;
 let results = null;
 let touch = null;
+let loadout = null;
+let loadoutOpener = null;
 
 /** The single place that decides what the player can see. */
 function applyScreens(state) {
@@ -44,8 +56,17 @@ function applyScreens(state) {
   const paused = state === STATES.PAUSED;
   const finished = state === STATES.RESULTS;
 
-  if (flying || paused || finished) menu?.hide();
-  else menu?.show();
+  if (state === STATES.MENU) {
+    menu?.show();
+    menu?.setAircraft(game.aircraft.aircraft.name, game.aircraft.source);
+  } else menu?.hide();
+
+  if (state === STATES.HANGAR || state === STATES.SHOP) {
+    loadout?.show(state === STATES.HANGAR ? 'aircraft' : 'weapon',
+      loadoutOpener?.closest('.results') ? 'results' : 'menu');
+  } else {
+    loadout?.hide();
+  }
 
   if (flying || paused) hud?.show();
   else hud?.hide();
@@ -53,7 +74,8 @@ function applyScreens(state) {
   if (paused) pauseScreen?.show();
   else pauseScreen?.hide();
 
-  if (!finished) results?.hide();
+  if (finished) results?.show(game.telemetry());
+  else results?.hide();
 
   // The touch controls stay up while paused: their pause button is how a touch
   // player gets going again.
@@ -63,7 +85,18 @@ function applyScreens(state) {
 
 function startFlight() {
   if (!game) return;
-  if (!game.start()) game.resume();
+  if (game.state.is(STATES.PAUSED)) game.resume();
+  else game.start();
+}
+
+function openLoadout(screen, opener) {
+  loadoutOpener = opener;
+  if (!game.openLoadout(screen)) loadoutOpener = null;
+}
+
+function closeLoadout() {
+  if (game.closeLoadout()) loadoutOpener?.focus({ preventScroll: true });
+  loadoutOpener = null;
 }
 
 function showMenu() {
@@ -112,7 +145,13 @@ async function boot() {
 
     const wantsTouch = shouldShowTouchControls(params);
 
-    menu = new MainMenu(ui, { onStart: startFlight });
+    menu = new MainMenu(ui, { onStart: startFlight, onLoadout: openLoadout, onPerf: () => perf.toggle() });
+    loadout = new LoadoutScreen(ui, game.profile, {
+      onBack: closeLoadout,
+      onSection: (kind) => game.openLoadout(kind === 'aircraft' ? STATES.HANGAR : STATES.SHOP),
+      onChoose: (kind, id) => game.chooseLoadout(kind, id),
+      onPreview: (id, canvas) => game.previewAircraft(id, canvas),
+    });
     hud = new HUD(ui, { showKeyHint: !wantsTouch });
     pauseScreen = new PauseScreen(ui, {
       onResume: () => game.resume(),
@@ -124,13 +163,13 @@ async function boot() {
     });
     results = new ResultsScreen(ui, {
       onRestart: () => game.start(),
+      onLoadout: openLoadout,
       onMenu: () => game.toMenu(),
     });
 
     if (wantsTouch) createTouchControls();
     else watchForFirstTouch();
 
-    menu.setAircraft(game.aircraft.aircraft.name, game.aircraft.source);
     menu.setStatus(`Quality: ${game.tier}`);
     menu.setBest(game.telemetry().bestDistance);
 
@@ -142,10 +181,10 @@ async function boot() {
     // The end of a run. `Game` emits this once, with the run's numbers frozen at the moment it
     // ended, and the summary and the menu's record are both filled from it.
     game.on('destroyed', (telemetry) => {
-      results.show(telemetry);
       menu.setBest(telemetry.bestDistance);
     });
 
+    game.on('wallet', () => applyScreens(game.state.current));
     game.state.on(applyScreens);
     applyScreens(game.state.current);
 
@@ -184,10 +223,12 @@ async function boot() {
       dispose: () => {
         game?.dispose();
         input.dispose();
+        ui.removeEventListener('keydown', keepMenuButtonKeys);
         touch?.dispose();
         hud?.dispose();
         pauseScreen?.dispose();
         results?.dispose();
+        loadout?.dispose();
         menu?.dispose();
         perf.dispose();
       },

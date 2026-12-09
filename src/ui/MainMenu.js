@@ -2,8 +2,7 @@
  * Sky Combat — main menu.
  *
  * The entry point: it starts a flight, reports the local distance record, which aircraft and
- * which asset pipeline are in use, and is honest about the fact that the hangar, the shop and
- * the start.ng leaderboard arrive in later stages.
+ * which asset pipeline are in use, and opens the hangar and weapon shop.
  */
 import { formatDistance } from '../run/distance.js';
 
@@ -14,7 +13,7 @@ export class MainMenu {
   #aircraftLine;
   #best;
 
-  constructor(root, { onStart } = {}) {
+  constructor(root, { onStart, onLoadout, onPerf } = {}) {
     this.#root = root;
 
     this.#element = document.createElement('div');
@@ -22,19 +21,19 @@ export class MainMenu {
     this.#element.innerHTML = `
       <div class="menu-inner">
         <div class="menu-copy">
-          <p class="eyebrow">start.ng · stage 7 prototype</p>
+          <p class="eyebrow">start.ng</p>
           <h1 class="wordmark">SKY <span>COMBAT</span></h1>
           <p class="tagline">Fly, fight and chase the greatest distance.</p>
           <div class="menu-actions">
             <button class="btn primary" type="button" data-action="start">Start flight</button>
-            <button class="btn ghost" type="button" data-action="perf">Performance</button>
+            <button class="btn ghost" type="button" data-action="hangar">Hangar</button>
+            <button class="btn ghost" type="button" data-action="shop">Weapon shop</button>
           </div>
+          <button class="menu-perf" type="button" data-action="perf">Performance</button>
           <p class="menu-status"></p>
           <p class="menu-best" data-role="best">No flight recorded yet</p>
           <p class="menu-note muted">
-            Fly, hold <b>Space</b> to fire, and watch the hull and the tank. Coins, fuel and
-            power-ups arrive on their own, and the fight gets harder the further you get. The
-            hangar, the shop and the start.ng leaderboard follow in later stages.
+            Finish flights to bank coins for aircraft and weapons.
           </p>
         </div>
         <p class="aircraft-line muted"></p>
@@ -46,10 +45,12 @@ export class MainMenu {
     this.#best = this.#element.querySelector('[data-role="best"]');
 
     this.#element.querySelector('[data-action="start"]').addEventListener('click', () => onStart?.());
-    this.#element
-      .querySelector('[data-action="perf"]')
-      .addEventListener('click', () => this.#element.classList.toggle('show-perf'));
+    for (const action of ['hangar', 'shop']) {
+      const button = this.#element.querySelector(`[data-action="${action}"]`);
+      button.addEventListener('click', () => onLoadout?.(action, button));
+    }
 
+    this.#element.querySelector('[data-action="perf"]').addEventListener('click', () => onPerf?.());
     this.#root.append(this.#element);
   }
 

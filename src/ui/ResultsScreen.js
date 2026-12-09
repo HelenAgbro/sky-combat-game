@@ -10,10 +10,6 @@
  * `Game` refuses a second ending, so a burst of collisions in one frame cannot stack two
  * summaries.
  *
- * The hangar, the shop and the start.ng leaderboard are navigation *placeholders*: they are in
- * place, labelled, and disabled, because a button that looks live and does nothing is worse
- * than one that says it is not ready. The distance record is the one piece of progression that
- * genuinely exists at this stage.
  */
 import { formatDistance } from '../run/distance.js';
 
@@ -23,7 +19,7 @@ export class ResultsScreen {
   #title;
   #record;
 
-  constructor(root, { onRestart, onMenu } = {}) {
+  constructor(root, { onRestart, onMenu, onLoadout } = {}) {
     this.#element = document.createElement('div');
     this.#element.className = 'screen results is-hidden';
     this.#element.setAttribute('role', 'dialog');
@@ -37,22 +33,22 @@ export class ResultsScreen {
           <div class="result"><span>Distance</span><b data-field="distance">0 m</b></div>
           <div class="result"><span>Best</span><b data-field="best">0 m</b></div>
           <div class="result"><span>Destroyed</span><b data-field="kills">0</b></div>
-          <div class="result"><span>Coins</span><b data-field="coins">0</b></div>
+          <div class="result"><span>Picked up</span><b data-field="coins">0</b></div>
           <div class="result"><span>Score</span><b data-field="score">0</b></div>
           <div class="result"><span>Time</span><b data-field="time">0:00</b></div>
           <div class="result"><span>Shots fired</span><b data-field="shots">0</b></div>
           <div class="result"><span>Accuracy</span><b data-field="accuracy">0%</b></div>
         </div>
+        <p class="results-payout" data-field="payout"></p>
         <div class="results-actions">
           <button class="btn primary" type="button" data-action="again">Fly again</button>
           <button class="btn ghost" type="button" data-action="menu">Main menu</button>
         </div>
         <div class="results-actions results-actions-secondary">
-          <button class="btn ghost" type="button" data-action="hangar" disabled title="The hangar opens in stage 8">Hangar</button>
-          <button class="btn ghost" type="button" data-action="shop" disabled title="The shop opens in stage 8">Shop</button>
+          <button class="btn ghost" type="button" data-action="hangar">Hangar</button>
+          <button class="btn ghost" type="button" data-action="shop">Weapon shop</button>
           <button class="btn ghost" type="button" data-action="leaderboard" disabled title="The start.ng leaderboard opens in stage 10">Leaderboard</button>
         </div>
-        <p class="muted results-note">Hangar, shop and the start.ng leaderboard arrive in later stages.</p>
       </div>
     `;
 
@@ -60,6 +56,7 @@ export class ResultsScreen {
       distance: this.#element.querySelector('[data-field="distance"]'),
       best: this.#element.querySelector('[data-field="best"]'),
       kills: this.#element.querySelector('[data-field="kills"]'),
+      payout: this.#element.querySelector('[data-field="payout"]'),
       coins: this.#element.querySelector('[data-field="coins"]'),
       score: this.#element.querySelector('[data-field="score"]'),
       time: this.#element.querySelector('[data-field="time"]'),
@@ -73,6 +70,10 @@ export class ResultsScreen {
     this.#element.querySelector('[data-action="again"]').addEventListener('click', () => onRestart?.());
     this.#element.querySelector('[data-action="menu"]').addEventListener('click', () => onMenu?.());
 
+    for (const action of ['hangar', 'shop']) {
+      const button = this.#element.querySelector(`[data-action="${action}"]`);
+      button.addEventListener('click', () => onLoadout?.(action, button));
+    }
     root.append(this.#element);
   }
 
@@ -93,6 +94,11 @@ export class ResultsScreen {
 
     this.#fields.kills.textContent = String(telemetry.kills ?? 0);
     this.#fields.coins.textContent = String(telemetry.coins ?? 0);
+    const payout = telemetry.payout ?? 0;
+    const balance = telemetry.balance ?? 0;
+    this.#fields.payout.textContent = telemetry.banking ? 'Banking flight coins…'
+      : `+${payout.toLocaleString()} coins banked · ${balance.toLocaleString()} in wallet`;
+    this.#element.querySelector('[data-action="again"]').disabled = telemetry.banking;
     this.#fields.score.textContent = String(Math.round(telemetry.score ?? 0));
 
     const seconds = Math.max(0, Math.round(telemetry.elapsed ?? 0));

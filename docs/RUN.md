@@ -2,8 +2,7 @@
 
 A *run* is one flight, from the start button to the summary. This document covers its life:
 which state it is in, how distance is measured, how the fight gets harder, what a pause holds,
-what has to happen exactly once at the end, what a replay puts back, and the one number that
-outlives it all.
+what has to happen exactly once at the end, what a replay puts back, and what carries over into the next flight.
 
 ## States
 
@@ -17,6 +16,7 @@ else is refused (and reported), never thrown.
 | `flying` | Playing | The aircraft, the fight, the pickups, the clocks, the fuel. |
 | `paused` | Paused | Rendering only. Every simulation step is skipped. |
 | `results` | Game over | The wreck glides on with the controls centred. No rules run. |
+| `hangar`, `shop` | Loadout | Simulation holds. Closing returns to the menu or the frozen results. |
 | `loading`, `error`, `boot` | — | Start-up and the WebGL failure panel. |
 
 ```
@@ -130,7 +130,7 @@ The order is deliberate:
 1. **Stop the fight** — `Combat.finish()`, even when fuel caused the ending and the hull never
    saw it. Nothing spawns, fires or takes damage after this.
 2. **Freeze the run** — distance, elapsed, coins, kills, score, shots, accuracy, hull and fuel
-   are copied once, and the local record is banked from the frozen distance.
+   are copied once. The game writes any new distance record and banks the flight payout from those numbers.
 3. **End the effects** — the power-up clocks are cleared and applied through the same
    state-to-effects path a live flight uses, so `speedScale` returns to 1 and the gun unloads.
    A boost cannot outlive the aircraft.
@@ -140,7 +140,7 @@ The rules stop there; the wreck glides on with the controls centred so the camer
 to follow. Enemy aircraft, balloons, pickups and shots hold their last position — the summary is
 a still life, not a second simulation.
 
-The summary reports distance, the local best, enemies defeated, coins, score, time, shots fired
+The summary reports distance, the local best, enemies defeated, collected coins, wallet payout, score, time, shots fired
 and accuracy, and its title says which ending happened: **Out of fuel** or **Aircraft
 destroyed**. The reason travels with it (`reason: 'fuel' | 'gunfire' | ...`) for the tests.
 
@@ -150,8 +150,8 @@ destroyed**. The reason travels with it (`reason: 'fuel' | 'gunfire' | ...`) for
 
 | Reset | Kept |
 | --- | --- |
-| Aircraft position, attitude, speed, fuel, `speedScale`, odometer, elapsed | The local best distance |
-| Every enemy, balloon, shot, impact (back to their pools) | The menu's aircraft line, the quality tier, the scene |
+| Aircraft position, attitude, speed, fuel, `speedScale`, odometer, elapsed | The local best distance, wallet and loadout |
+| Every enemy, balloon, shot, impact (back to their pools) | The quality tier and the scene |
 | Coins, power-up slots and clocks, pickups in the air | The event listeners |
 | The fight's hull, kills, score, shots, accuracy, grace, level | |
 | The frozen summary (so the new run reports its own numbers) | |
@@ -164,12 +164,23 @@ number changed.
 
 ## What is deliberately absent
 
-- **Hangar, shop and leaderboard.** The summary carries the three buttons, disabled and labelled,
-  because a placeholder that looks live is worse than one that says it is not ready. They arrive
-  in Stages 8 and 10.
 - **A server-side record.** The best distance is local. start.ng identity and the shared
   leaderboard are Stage 10.
 - **Continues, extra lives, or a score multiplier.** One run, one ending.
+
+## Wallet and loadout
+
+`progression/PilotProfile.js` stores the wallet, owned items and equipped IDs in
+`sky-combat.pilot.v1`. The game credits collected coins, distance and kills once,
+from the frozen summary. The payout is `coins + floor(distance × 0.06) + kills × 75`.
+Purchases save the debit and ownership together. Browsers that support Web Locks
+serialize profile changes across tabs. Reloading validates the wallet and catalog IDs
+before applying the loadout. The legacy distance record keeps its own key.
+
+Equipped aircraft use their flight-model ratings. Each armour point from Falcon's
+baseline of 5 changes maximum hull by eight percentage points. The equipped cannon's
+damage and cooldown multipliers are applied when firing. Temporary heavy rounds
+multiply that cannon's damage, and each projectile retains the damage it had at launch.
 
 ## Testing
 

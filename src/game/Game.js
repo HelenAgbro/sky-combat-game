@@ -23,9 +23,12 @@ import {
   WebGLRenderer,
 } from 'three';
 import { AircraftFactory } from '../aircraft/AircraftFactory.js';
+import { AircraftPreview } from '../aircraft/AircraftPreview.js';
 import { PlayerAircraft } from '../aircraft/PlayerAircraft.js';
 import { Combat } from '../combat/Combat.js';
-import { DEFAULT_AIRCRAFT_ID } from '../data/aircraft.js';
+import { AIRCRAFT } from '../data/aircraft.js';
+import { WEAPONS } from '../data/weapons.js';
+import { flightReward, PilotProfile } from '../progression/PilotProfile.js';
 import { DEFAULT_ZONE_ID, getZone } from '../data/zones.js';
 import { Pickups } from '../run/Pickups.js';
 import { RunState } from '../run/RunState.js';
@@ -69,6 +72,14 @@ export class Game {
    * camera watched afterwards. `null` while no run has ended since the last start.
    */
   #summary = null;
+  #loadoutReturn = null;
+  #aircraftById = new Map();
+  #aircraftLoading = new Map();
+  #preview = null;
+  #disposed = false;
+  #loadoutVisit = 0;
+  #queuedStart = null;
+  #banking = false;
 
   constructor({ canvas, input = null, storage = resolveStorage() }) {
     this.canvas = canvas;
@@ -79,6 +90,7 @@ export class Game {
      * which case the record simply lives for the session (`src/run/progress.js`).
      */
     this.storage = storage;
+    this.profile = new PilotProfile(storage);
     /** The best distance this browser has flown, loaded at boot and banked at every run end. */
     this.bestDistance = 0;
     this.state = new GameState(STATES.BOOT);
@@ -104,8 +116,7 @@ export class Game {
   async init() {
     this.state.set(STATES.LOADING);
 
-    // The one thing that survives a reload. Read before anything can start a run, so the menu
-    // can show it and the first run can be compared against it.
+    // Preserve the best distance from earlier builds independently of the pilot profile.
     this.bestDistance = readBestDistance(this.storage);
 
     const metrics = readDeviceMetrics();
@@ -207,8 +218,7 @@ export class Game {
       anisotropy: this.quality.preset.anisotropy,
       paintTextureSize: this.quality.preset.paintTextureSize,
     });
-    const { aircraft, group, source, effects } = await this.factory.create(DEFAULT_AIRCRAFT_ID);
-    this.aircraft = new PlayerAircraft({ aircraft, model: group, source, effects });
+    this.aircraft = await this.#loadAircraft(this.profile.equipped('aircraft'));
     this.scene.add(this.aircraft.object3D);
 
     this.cameraRig = new CameraController(this.camera);
@@ -224,6 +234,87 @@ export class Game {
     // so the menu must never sit in front of an unrendered canvas.
     this.#run();
     return this;
+  }
+
+  #loadAircraft(id) {
+    if (this.#aircraftById.has(id)) return Promise.resolve(this.#aircraftById.get(id));
+    if (!this.#aircraftLoading.has(id)) {
+      const pending = this.factory.create(id).then(({ aircraft, group, source, effects }) => {
+        const player = new PlayerAircraft({ aircraft, model: group, source, effects });
+        if (this.#disposed) {
+          this.#disposeAirframe(player);
+          this.factory.dispose();
+          return null;
+        }
+        this.#aircraftById.set(id, player);
+        return player;
+      }).finally(() => this.#aircraftLoading.delete(id));
+      this.#aircraftLoading.set(id, pending);
+    }
+    return this.#aircraftLoading.get(id);
+  }
+
+  #disposeAirframe(player) {
+    const geometries = new Set();
+    player.effects?.group.removeFromParent();
+    player.object3D.traverse((object) => {
+      if (object.geometry) geometries.add(object.geometry);
+    });
+    for (const geometry of geometries) geometry.dispose();
+  }
+
+  async previewAircraft(id, canvas) {
+    const player = await this.#loadAircraft(id);
+    if (!player || !canvas.isConnected || !this.state.is(STATES.HANGAR)) return;
+    this.#preview ??= new AircraftPreview();
+    this.#preview.draw(this.renderer, player, canvas, this.scene.environment);
+  }
+
+  #applyLoadout(player) {
+    if (this.aircraft !== player) {
+      this.scene.remove(this.aircraft.object3D);
+      this.aircraft = player;
+      this.scene.add(player.object3D);
+    }
+    this.aircraft.reset();
+    this.weapon = WEAPONS.find(({ id }) => id === this.profile.equipped('weapon'));
+    this.combat.reset({ armour: this.aircraft.aircraft.attributes.armour, weapon: this.weapon });
+    this.cameraRig.snap(this.aircraft);
+  }
+
+  openLoadout(screen) {
+    if (screen !== STATES.HANGAR && screen !== STATES.SHOP) return false;
+    if (!this.state.can(screen) && !this.state.is(screen)) return false;
+    if (this.state.is(STATES.MENU, STATES.RESULTS)) this.#loadoutReturn = this.state.current;
+    if (!this.state.is(screen)) this.#loadoutVisit += 1;
+    this.profile.refresh();
+    return this.state.set(screen);
+  }
+
+  closeLoadout() {
+    if (!this.state.is(STATES.HANGAR, STATES.SHOP)) return false;
+    const destination = this.#loadoutReturn ?? STATES.MENU;
+    this.#loadoutReturn = null;
+    this.#loadoutVisit += 1;
+    if (destination === STATES.MENU) {
+      const player = this.#aircraftById.get(this.profile.equipped('aircraft'));
+      if (player && player !== this.aircraft) this.#applyLoadout(player);
+    }
+    return this.state.set(destination);
+  }
+
+  async chooseLoadout(kind, id) {
+    const visit = this.#loadoutVisit;
+    const inShop = () => !this.#disposed && visit === this.#loadoutVisit && this.state.is(STATES.SHOP);
+    const inHangar = () => !this.#disposed && visit === this.#loadoutVisit && this.state.is(STATES.HANGAR);
+    if (kind === 'weapon' && inShop()) return this.profile.select(kind, id, inShop);
+    if (kind !== 'aircraft' || !inHangar()) return false;
+    const aircraft = AIRCRAFT.find((entry) => entry.id === id);
+    if (!aircraft || (!this.profile.owns(kind, id) && this.profile.balance < aircraft.price)) {
+      return false;
+    }
+    const player = await this.#loadAircraft(id);
+    return player ? this.profile.select(kind, id, inHangar) : false;
   }
 
   get tier() {
@@ -268,6 +359,9 @@ export class Game {
       ...(this.#summary ?? {}),
       /** The local record, and whether the run that just ended beat it. */
       bestDistance: this.bestDistance,
+      balance: this.profile.balance,
+      banking: this.#banking,
+      weapon: this.weapon?.id ?? WEAPONS[0].id,
       newBest: this.#summary?.newBest ?? false,
     };
   }
@@ -298,16 +392,26 @@ export class Game {
 
   /** Begin a flight. Nothing a previous run collected survives into this one. */
   start() {
-    // The previous run's summary is what the results screen showed; a new run starts clean and
-    // the local record is deliberately not part of that (it is the one thing that carries over).
+    if (this.#banking) return false;
+    if (!this.state.is(STATES.FLYING) && !this.state.can(STATES.FLYING)) return false;
+    const id = this.profile.equipped('aircraft');
+    const player = this.#aircraftById.get(id);
+    if (!player) {
+      if (this.#queuedStart) return false;
+      const state = this.state.current;
+      const visit = this.#loadoutVisit;
+      this.#queuedStart = this.#loadAircraft(id).then((loaded) => {
+        if (loaded && this.state.is(state) && visit === this.#loadoutVisit
+            && this.profile.equipped('aircraft') === id) this.start();
+      }).catch((error) => console.error('[SkyCombat] could not load aircraft', error))
+        .finally(() => { this.#queuedStart = null; });
+      return false;
+    }
+
     this.#summary = null;
-    this.aircraft.reset();
-    this.combat?.reset();
+    this.#applyLoadout(player);
     this.run?.reset();
     this.pickups?.reset();
-    // Belt and braces: the gun is unloaded explicitly rather than by relying on `reset`.
-    this.combat?.setSpecialAmmo(false);
-    this.cameraRig.snap(this.aircraft);
     this.accumulator = 0;
     if (!this.state.set(STATES.FLYING)) return false;
     this.#run();
@@ -364,14 +468,14 @@ export class Game {
 
   /** Return to the menu, keeping the aircraft flying as a backdrop. */
   toMenu() {
-    if (this.state.is(STATES.ERROR)) return false;
+    if (!this.state.is(STATES.MENU) && !this.state.can(STATES.MENU)) return false;
     this.#summary = null;
-    this.state.set(STATES.MENU);
-    this.aircraft.reset();
-    this.combat?.reset();
+    this.#loadoutReturn = null;
+    this.#loadoutVisit += 1;
+    this.#applyLoadout(this.#aircraftById.get(this.profile.equipped('aircraft')) ?? this.aircraft);
     this.run?.reset();
     this.pickups?.reset();
-    this.cameraRig.snap(this.aircraft);
+    this.state.set(STATES.MENU);
     this.#run();
     return true;
   }
@@ -453,7 +557,7 @@ export class Game {
 
   #simulate(step) {
     // A paused or failed game holds its last state; everything else keeps flying.
-    if (this.state.is(STATES.PAUSED, STATES.ERROR)) return;
+    if (this.state.is(STATES.PAUSED, STATES.HANGAR, STATES.SHOP, STATES.ERROR)) return;
 
     // Flying is the player's aircraft, the fight and what the run has collected; the menu
     // backdrop flies itself.
@@ -591,13 +695,27 @@ export class Game {
     const bestDistance = recordBestDistance(this.storage, distance, previousBest);
     const newBest = bestDistance > previousBest;
     this.bestDistance = bestDistance;
+    const coins = this.run?.coins ?? 0;
+    const kills = fight.kills ?? 0;
+    const payout = flightReward({ distance, kills, coins });
+    const banking = this.profile.bank(payout);
+    if (banking) {
+      this.#banking = true;
+      banking.catch((error) => {
+        console.error('[SkyCombat] could not bank flight reward', error);
+      }).finally(() => {
+        this.#banking = false;
+        if (!this.#disposed) this.emit('wallet');
+      });
+    }
 
     return Object.freeze({
       reason,
       distance,
       elapsed: controller.elapsed,
-      coins: this.run?.coins ?? 0,
-      kills: fight.kills ?? 0,
+      coins,
+      kills,
+      payout,
       score: fight.score ?? 0,
       shotsFired: fight.shotsFired ?? 0,
       shotsHit: fight.shotsHit ?? 0,
@@ -674,6 +792,7 @@ export class Game {
 
   /** Stop everything and release GPU resources. */
   dispose() {
+    this.#disposed = true;
     this.renderer.setAnimationLoop(null);
     this.started = false;
     this.#unsubscribeInput?.();
@@ -689,6 +808,8 @@ export class Game {
     this.ridge?.dispose();
     this.combat?.dispose();
     this.pickups?.dispose();
+    for (const player of this.#aircraftById.values()) this.#disposeAirframe(player);
+    this.#aircraftById.clear();
     this.factory?.dispose();
     this.renderer?.dispose();
     this.listeners.clear();

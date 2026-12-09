@@ -4,12 +4,10 @@ A 3D aerial combat arcade game for [start.ng](https://start.ng) — third-person
 jet flight over sweeping scenery, with coins, power-ups, fuel, enemies and a public
 leaderboard ranked on distance.
 
-**Stage 7 status: the run is complete.** You can fly it, the world is continuous, there are
-enemies to shoot and balloons to fly around, coins to collect, a tank that empties, power-ups
-that run on a clock — and a full run lifecycle: distance that is scored, a fight that gets
-harder with the distance you cover, a pause that holds everything, one summary that is shown
-once, and a Fly again that starts clean while your best distance survives it. The hangar, the
-shop and the start.ng integration are Stages 8–10 — see [Stages](#stages).
+**Stage 8 status.** Finish a flight to bank coins from distance, enemies defeated and pickups.
+Spend them in the hangar or weapon shop, then fly with your equipped aircraft and cannon.
+The game saves the wallet, owned gear, equipped loadout and best distance in this browser.
+Scenery and audio polish and the start.ng leaderboard follow in Stages 9–10.
 
 > **The aircraft is temporary artwork.** No licensed model is available yet — the obvious
 > sources were checked and none of them has a detailed fighter under a licence this project
@@ -104,10 +102,10 @@ a boost running or the gun loaded after a run has ended. A new run inherits none
 One flight, from the button to the summary, is a run. `docs/RUN.md` has the whole life of it;
 the short version:
 
-- **States** — menu, flying, paused, results. A tiny state machine allows only the legal moves
+- **States** include the menu, flight, pause, results, hangar and shop. A tiny state machine allows only the legal moves
   between them, so a stray key press or a burst of collisions cannot skip a screen or show two
   summaries.
-- **Distance is the score**, and it is the flight model's own speed integrated on the fixed 60 Hz
+- **Distance ranks flights**, and it is the flight model's own speed integrated on the fixed 60 Hz
   step: the same second of flight covers the same ground at 30 fps and at 240. The number is
   frozen the moment the run ends, so it does not creep up while the wreck coasts behind the
   panel.
@@ -124,9 +122,22 @@ the short version:
   defeated, coins, score, time and accuracy; **Fly again** starts clean, keeps the record, and
   adds no listeners.
 - **Your best distance is kept** in `localStorage`, shown on the menu, in the HUD once you pass
-  it and on the summary, and never lowered. It is per browser — start.ng's shared leaderboard is
-  Stage 10. Hangar, shop and leaderboard buttons are on the summary already, disabled and
-  labelled, so the navigation is in place for the stages that fill it.
+  it and on the summary, and never lowered. It is per browser. The shared start.ng leaderboard
+  is planned for Stage 10.
+
+## Hangar and weapon shop
+
+- **Bank coins.** The wallet receives every pickup coin, 60 coins per kilometre flown (rounded down), and 75 coins per enemy defeated when a run ends on the results screen.
+  Leaving or restarting a flight from pause abandons that flight's payout.
+- **Choose an aircraft.** Preview Falcon, Viper, Titan and Phantom and compare their speed,
+  agility, armour and fuel ratings. Falcon is free. Unlocking an aircraft equips it for the
+  next flight, and switching between owned aircraft is free.
+- **Choose a cannon.** The standard cannon is free. The rapid cannon trades damage per hit
+  for a higher fire rate, while the heavy cannon trades fire rate for bigger hits. Either can
+  be used with any aircraft, and the heavy rounds pickup still boosts the equipped cannon.
+- **Keep your loadout.** The wallet, unlocks and equipped items use a versioned local profile.
+  The previous best-distance record still works. If the browser blocks storage, progress
+  lasts for the current session.
 
 ## The world
 
@@ -192,16 +203,16 @@ the result.
 ## Testing
 
 ```bash
-npm run test:unit         # 118 pure-logic tests: flight model, state machine, quality tiers,
+npm run test:unit         # 123 unit tests: flight model, state machine, quality tiers,
                           # cloud and island layout, zone blending, collisions, the distance
                           # ramp, spawn placement, enemy patterns, the object pool, fuel, the
                           # power-up clocks, coin patterns, pickups, the odometer, the local
                           # record, assets, data
 npm run smoke             # opens dist/ in headless Chrome, flies, screenshots, fails on errors
-npm run test:acceptance   # 13 browser checks: framing at six viewport shapes, resize, the WebGL
+npm run test:acceptance   # 14 browser checks: framing at six viewport shapes, resize, the WebGL
                           # failure path, keyboard and touch, pause, smoothness, the scene's
                           # resource budget, a full zone transition, the fight, coins/fuel/
-                          # power-ups, and the run lifecycle from distance to replay
+                          # power-ups, the run lifecycle, and the loadout from purchase to reload
 npm test                  # all three
 ```
 
@@ -260,7 +271,8 @@ src/
   systems/            QualityManager.js, InputManager.js, controls.js
   ui/                 MainMenu.js, HUD.js, PauseScreen.js, ResultsScreen.js, TouchControls.js,
                       Loading.js, FatalPanel.js, PerfReadout.js
-  data/               aircraft.js, enemies.js, zones.js, powerups.js
+  data/               aircraft.js, enemies.js, zones.js, powerups.js, weapons.js
+  progression/        pilot wallet, owned gear and the equipped loadout
   styles/             main.css, screens.css, hud.css
 public/               copied verbatim into dist/: startng.json, cover.png, favicon.svg, models/
 assets/               source art (licensed .glb masters) — never shipped
@@ -295,9 +307,9 @@ continuous world, **[docs/COMBAT.md](docs/COMBAT.md)** for the fight,
 | 4 | Aircraft assets and visual quality: airframe detail, materials, afterburner, sky, clouds, land, water | done |
 | 5 | Environment generation and scenery zones: distant terrain, kinds, transitions | **done, one zone polished** |
 | 6 | Enemies, projectiles, obstacles and combat | done |
-| 7 | Coins, fuel, power-ups, and the run lifecycle: distance, difficulty, pause, game over, replay | **this build** |
-| 8 | Hangar, unlocks, weapon shop, local progression | next |
-| 9 | Scenery zones art pass, audio, interface polish, optimisation | |
+| 7 | Coins, fuel, power-ups, and the run lifecycle: distance, difficulty, pause, game over, replay | done |
+| 8 | Hangar, unlocks, weapon shop, local progression | **this build** |
+| 9 | Scenery zones art pass, audio, interface polish, optimisation | next |
 | 10 | start.ng identity, profile card, leaderboard, publish | |
 
 ## Licence

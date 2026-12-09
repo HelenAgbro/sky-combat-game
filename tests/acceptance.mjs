@@ -18,7 +18,8 @@
  *  12. the run's lifecycle holds — distance climbs with the aircraft, difficulty follows
  *      distance, a pause freezes every clock, one run ends once, and a replay starts clean
  *      while the local record survives it;
- *  13. renderer cleanup stops the loop and releases its resources without throwing.
+ *  13. renderer cleanup stops the loop and releases its resources without throwing;
+ *  14. a flight funds an aircraft and weapon purchase, and its loadout survives reload.
  *
  * This is not decoration. Check 1 caught the wingtips leaving the frame on a phone while
  * the camera offset was a fixed distance; check 8 is what would catch a scene that leaks
@@ -1496,8 +1497,8 @@ async function main() {
     if (ending.shownBest !== formatDistance(ending.bestDistance)) {
       problems.push(`the panel showed "${ending.shownBest}" as the best`);
     }
-    if (ending.placeholders.some((disabled) => !disabled)) {
-      problems.push('the hangar, shop or leaderboard placeholder looks usable');
+    if (ending.placeholders.join() !== 'false,false,true') {
+      problems.push('results navigation did not enable hangar and shop and disable leaderboard');
     }
 
     if (replay.state !== 'flying') problems.push(`Fly again left the game in "${replay.state}"`);
@@ -1567,6 +1568,102 @@ async function main() {
     if (framesAfter !== disposed.frames) problems.push('the loop kept rendering after dispose()');
     if (teardownErrors.length > 0) problems.push(`dispose() threw: ${teardownErrors.join('; ')}`);
     await teardown.close();
+
+    // ---------------------------------------------------------------- progression
+    console.log('\n14. Can a finished flight fund and equip a loadout?');
+    const pilot = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const pilotErrors = [];
+    pilot.on('pageerror', (error) => pilotErrors.push(error.message));
+    await pilot.route('https://start.ng/**', (route) => route.abort());
+    await pilot.goto(`${base}/?touch`, { waitUntil: 'load' });
+    await pilot.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
+
+    await pilot.locator('.menu [data-action="hangar"]').focus();
+    await pilot.keyboard.press('Space');
+    await pilot.click('.loadout [data-item="viper"]');
+    await pilot.waitForFunction(() => {
+      const canvas = document.querySelector('.loadout-visual canvas');
+      if (canvas.width < 100) return false;
+      const ctx = canvas.getContext('2d');
+      const corner = ctx.getImageData(5, 5, 1, 1).data;
+      const middle = ctx.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+      return corner[3] === 255 && middle[3] === 255
+        && corner.slice(0, 3).some((channel, index) => Math.abs(channel - middle[index]) > 5);
+    });
+    if (!await pilot.locator('.loadout-action').isDisabled()) {
+      problems.push('an empty wallet could unlock the Viper');
+    }
+    if (await pilot.locator('.loadout').evaluate((screen) => screen.scrollWidth > screen.clientWidth)) {
+      problems.push('the hangar overflows horizontally on a phone');
+    }
+    await pilot.keyboard.press('Escape');
+    await pilot.waitForSelector('.menu:not(.is-hidden)');
+    if (await pilot.locator(':focus').getAttribute('data-action') !== 'hangar') {
+      problems.push('closing the hangar did not restore keyboard focus');
+    }
+
+    await pilot.click('.menu [data-action="start"]');
+    await pilot.evaluate(() => {
+      const game = window.__sky.game;
+      game.aircraft.controller.distance = 100000;
+      game.run.addCoins(3);
+      game.aircraft.controller.fuel = 0;
+    });
+    await pilot.waitForFunction(() => {
+      const { state, payout, balance } = window.__sky.telemetry();
+      return state === 'results' && payout > 0 && balance === payout;
+    });
+    const reward = await pilot.evaluate(() => {
+      const { balance, payout } = window.__sky.telemetry();
+      return { balance, payout };
+    });
+    if (reward.balance !== reward.payout || reward.payout < 6003) {
+      problems.push('the finished flight did not bank its full payout');
+    }
+
+    await pilot.click('.results [data-action="hangar"]');
+    await pilot.click('.loadout [data-item="viper"]');
+    await pilot.click('.loadout-action');
+    await pilot.waitForFunction(() => window.__sky.game.profile.equipped('aircraft') === 'viper');
+    await pilot.click('.loadout [data-section="weapon"]');
+    await pilot.click('.loadout [data-item="rapid"]');
+    await pilot.click('.loadout-action');
+    await pilot.waitForFunction(() => window.__sky.game.profile.equipped('weapon') === 'rapid');
+    await pilot.click('.loadout-back');
+    await pilot.waitForSelector('.results:not(.is-hidden)');
+    const afterShopping = await pilot.evaluate(() => window.__sky.telemetry());
+    if (afterShopping.balance !== reward.balance - 5400 || afterShopping.payout !== reward.payout
+        || afterShopping.aircraft !== 'falcon') {
+      problems.push('buying a loadout changed the finished flight or debited the wrong amount');
+    }
+    await pilot.click('.results [data-action="again"]');
+    const loadout = await pilot.evaluate(() => window.__sky.telemetry());
+    if (loadout.aircraft !== 'viper' || loadout.weapon !== 'rapid' || loadout.hullMax !== 84) {
+      problems.push('Fly again did not apply the selected aircraft, hull and cannon');
+    }
+    await pilot.reload({ waitUntil: 'load' });
+    await pilot.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
+    await pilot.click('.menu [data-action="start"]');
+    const reloaded = await pilot.evaluate(() => window.__sky.telemetry());
+    if (reloaded.aircraft !== 'viper' || reloaded.weapon !== 'rapid'
+        || reloaded.balance !== reward.balance - 5400) {
+      problems.push('the equipped loadout or remaining coins did not survive reload');
+    }
+    const rates = await pilot.evaluate(() => {
+      const { aircraft, combat, weapon } = window.__sky.game;
+      const player = aircraft.controller;
+      player.setInput({ fire: true });
+      function count(weapon) {
+        combat.reset({ weapon });
+        for (let tick = 0; tick < 60; tick += 1) combat.update(1 / 60, player);
+        return combat.telemetry().shotsFired;
+      }
+      return { standard: count(null), rapid: count(weapon) };
+    });
+    if (rates.rapid <= rates.standard) problems.push('the rapid cannon did not increase fire rate');
+    if (pilotErrors.length) problems.push(`loadout page errors: ${pilotErrors.join(', ')}`);
+    console.log(`   banked ${reward.payout} coins, bought the Viper and rapid cannon, reloaded with ${reloaded.balance} coins`);
+    await pilot.close();
 
     console.log(`\n${problems.length === 0 ? 'ALL CHECKS PASSED' : `${problems.length} PROBLEM(S):`}`);
     for (const problem of problems) console.log(`   - ${problem}`);

@@ -29,8 +29,8 @@ is skipped and the 3 s cooldown tries again. A line that stops halfway reads as 
 The unit tests check both halves, and the acceptance suite flies an aircraft through a coin
 and then offers the same coin twice in one step.
 
-Coins are **not** added to the combat score. They are a separate currency, because Stage 8
-spends them.
+Collected coins join the wallet when the flight ends. Spend them on aircraft and
+cannons in the hangar and weapon shop.
 
 ## Fuel
 

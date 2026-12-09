@@ -58,6 +58,8 @@ export class Combat {
   /** 0–1: where the run is on the difficulty ramp. Reported, never used twice. */
   #level = 0;
   #hull = 0;
+  #hullMax;
+  #weapon = null;
   #kills = 0;
   #score = 0;
   #shotsFired = 0;
@@ -96,7 +98,8 @@ export class Combat {
       this.#impacts.mesh,
     );
 
-    this.#hull = config.hull.max;
+    this.#hullMax = config.hull.max;
+    this.#hull = this.#hullMax;
   }
 
   get group() {
@@ -134,7 +137,7 @@ export class Combat {
   }
 
   /** Clear the fight back to the start of a run. Nothing is reallocated. */
-  reset() {
+  reset({ armour = 5, weapon = null } = {}) {
     this.#enemies.releaseAll();
     this.#obstacles.releaseAll();
     this.#playerShots.releaseAll();
@@ -146,7 +149,9 @@ export class Combat {
     this.#grace = 0;
     this.#ended = false;
     this.#level = 0;
-    this.#hull = this.#config.hull.max;
+    this.#hullMax = Math.round(this.#config.hull.max * (1 + (armour - 5) * 0.08));
+    this.#hull = this.#hullMax;
+    this.#weapon = weapon;
     this.#kills = 0;
     this.#score = 0;
     this.#shotsFired = 0;
@@ -248,7 +253,7 @@ export class Combat {
     if (!player.input?.fire || this.#cooldown > 0) return;
 
     const gun = this.#config.gun;
-    this.#cooldown = gun.cooldown;
+    this.#cooldown = gun.cooldown * (this.#weapon?.cooldownScale ?? 1);
     this.#shotsFired += 1;
 
     this.#aimFrom(player, MUZZLE_FORWARD, gun.spread);
@@ -265,7 +270,7 @@ export class Combat {
 
     // The round keeps the power it was fired with, even if the power-up expires while it is
     // still in the air. Ammunition is loaded at the muzzle, not at the target.
-    shot.damageScale = this.#damageScale;
+    shot.damageScale = this.#damageScale * (this.#weapon?.damageScale ?? 1);
 
     this.#impacts.spawn(_origin, {
       size: this.#specialAmmo ? 3.4 : 2.2,
@@ -474,7 +479,7 @@ export class Combat {
       /** How far up the difficulty ramp the run is, 0–1. */
       difficulty: this.#level,
       hull: this.#hull,
-      hullMax: this.#config.hull.max,
+      hullMax: this.#hullMax,
       kills: this.#kills,
       score: this.#score,
       shotsFired: this.#shotsFired,

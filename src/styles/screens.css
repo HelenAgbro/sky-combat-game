@@ -109,9 +109,24 @@
   margin-top: 22px;
 }
 
+.menu-perf {
+  margin-top: 4px;
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--muted);
+  font: 13px var(--font);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.menu-perf:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .menu-status {
   min-height: 18px;
-  margin-top: 14px;
   color: var(--accent);
   font-size: 13px;
   font-weight: 600;
@@ -178,6 +193,10 @@
 /* ------------------------------------------------------------ results screen */
 
 .results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  align-items: safe center;
   background: radial-gradient(ellipse at 50% 40%, rgba(30, 14, 14, 0.74) 0%, rgba(6, 4, 8, 0.9) 78%);
 }
 
@@ -247,7 +266,7 @@
   margin-top: 26px;
 }
 
-/* Placeholders sit on their own quieter row: what is live and what is not should be obvious. */
+/* Secondary navigation from the completed flight. */
 .results-actions-secondary {
   margin-top: 14px;
   gap: 10px;
@@ -260,9 +279,11 @@
   text-transform: uppercase;
 }
 
-.results-note {
-  margin-top: 16px;
-  font-size: 12px;
+.results-payout {
+  margin-top: 14px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
 }
 
 @media (max-width: 620px) {
