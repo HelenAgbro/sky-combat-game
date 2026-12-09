@@ -108,10 +108,11 @@ async function main() {
     await page.screenshot({ path: join(outDir, 'menu.png') });
     const menu = await page.evaluate(() => window.__sky.telemetry());
 
-    await page.click('[data-action="start"]');
+    await page.getByRole('button', { name: 'Start runner course', exact: true }).click();
     await page.waitForTimeout(2500);
     await page.screenshot({ path: join(outDir, 'flight.png') });
     const flight = await page.evaluate(() => window.__sky.telemetry());
+    if (!flight.runnerCourse || flight.coins < 7) errors.push('[assert] the main play button did not open the runner course');
 
     // A fixed three-quarter view, for reviewing the airframe itself.
     await page.evaluate(`window.__sky.game.setCameraOverride(${REVIEW_CAMERA})`);

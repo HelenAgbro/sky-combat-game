@@ -11,8 +11,8 @@ to steer and use the **Fire** and **Missile** buttons. `P`, `Escape`, or **Pause
 Follow the opening trail through the centre, then move into the right-hand gap.
 Milestones award coins as the pace increases, and the Storm Carrier first appears
 just after 2 km. Completing a run banks coins for the hangar and weapon shop and
-saves a runner best on this device. The start.ng leaderboard ranks the original
-**Start flight** mode.
+saves a runner best on this device. The start.ng leaderboard ranks classic free
+flight, which players can launch from the **Free-flight leaderboard** screen.
 
 > **The aircraft is temporary artwork.** No licensed model is available yet — the obvious
 > sources were checked and none of them has a detailed fighter under a licence this project

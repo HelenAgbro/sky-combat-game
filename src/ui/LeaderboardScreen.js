@@ -15,7 +15,7 @@ export class LeaderboardScreen {
   #pilotId = null;
   #request = 0;
 
-  constructor(root, platform, onBack) {
+  constructor(root, platform, { onBack, onPlay }) {
     this.#platform = platform;
     this.#element = document.createElement('section');
     this.#element.className = 'screen leaderboard is-hidden';
@@ -28,6 +28,7 @@ export class LeaderboardScreen {
         </header>
         <h2 id="leaderboard-title">Free-flight leaderboard</h2>
         <p class="leaderboard-note">Ranked by distance. Coins and shootdowns break ties.</p>
+        <button class="btn ghost leaderboard-play" type="button" data-action="start">Play classic free flight</button>
         <p class="leaderboard-status" role="status"></p>
         <table aria-label="Sky Combat rankings" hidden>
           <thead><tr>
@@ -45,6 +46,7 @@ export class LeaderboardScreen {
     this.#rows = this.#element.querySelector('tbody');
     this.#retry = this.#element.querySelector('[data-action="retry-board"]');
     this.#back.addEventListener('click', onBack);
+    this.#element.querySelector('[data-action="start"]').addEventListener('click', onPlay);
     this.#retry.addEventListener('click', () => this.#load());
     this.#element.addEventListener('keydown', (event) => {
       event.stopPropagation();

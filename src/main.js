@@ -218,7 +218,7 @@ async function boot() {
     const wantsTouch = shouldShowTouchControls(params);
 
     menu = new MainMenu(ui, {
-      onStart: startFlight, onPanel: openPanel, onPerf: () => perf.toggle(), onSound: toggleSound,
+      onPanel: openPanel, onPerf: () => perf.toggle(), onSound: toggleSound,
       onCourse: () => startRunner('course'),
       onPractice: () => startRunner('practice'),
     });
@@ -245,7 +245,13 @@ async function boot() {
       onMenu: () => game.toMenu(),
     });
 
-    leaderboard = new LeaderboardScreen(ui, platform, closePanel);
+    leaderboard = new LeaderboardScreen(ui, platform, {
+      onBack: closePanel,
+      onPlay: () => {
+        closePanel();
+        startFlight();
+      },
+    });
     pilotCard = new PilotCard(platform);
     platform.start((player) => {
       pilotCard.setPlayer(player);
@@ -319,7 +325,7 @@ async function boot() {
       get controls() {
         return input.read();
       },
-      start: startFlight,
+      start: () => startRunner('course'),
       menu: showMenu,
       telemetry: () => game?.telemetry(),
       showPerf: (on) => perf.toggle(on),

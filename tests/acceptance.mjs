@@ -109,6 +109,11 @@ const MEASURE = `
   })()
 `;
 
+async function startClassicFlight(page) {
+  await page.getByRole('button', { name: 'Free-flight leaderboard', exact: true }).click();
+  await page.getByRole('button', { name: 'Play classic free flight', exact: true }).click();
+}
+
 async function checkRunnerPractice(browser, base, problems) {
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await desktop.goto(base);
@@ -377,6 +382,9 @@ async function checkRunnerSmallScreen(browser, base, problems) {
       const rect = button.getBoundingClientRect();
       return rect.height >= 44 && rect.left >= 16 && rect.right <= innerWidth - 16;
     })))) problems.push('the main menu buttons did not fit at 320 px');
+  if (await page.locator('.menu [data-action="start"]').count()) {
+    problems.push('classic free flight was still offered as a main-menu play button');
+  }
   await page.getByRole('button', { name: 'Start runner course' }).tap();
   await page.getByRole('button', { name: 'Pause flight' }).tap();
   await page.waitForFunction(() => window.__sky.telemetry().state === 'paused');
@@ -439,7 +447,7 @@ async function main() {
       await page.route('https://start.ng/**', (route) => route.abort());
       await page.goto(`${base}/?perf`, { waitUntil: 'load' });
       await page.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-      await page.click('[data-action="start"]');
+      await startClassicFlight(page);
 
       /*
        * Fly it hard, by hand, while measuring. A continuous climb and hard turn
@@ -482,7 +490,7 @@ async function main() {
     await page.route('https://start.ng/**', (route) => route.abort());
     await page.goto(`${base}/`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await page.click('[data-action="start"]');
+    await startClassicFlight(page);
     await page.waitForTimeout(800);
 
     for (const [width, height] of [
@@ -545,7 +553,7 @@ async function main() {
     await kb.route('https://start.ng/**', (route) => route.abort());
     await kb.goto(`${base}/`, { waitUntil: 'load' });
     await kb.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await kb.click('[data-action="start"]');
+    await startClassicFlight(kb);
     await kb.waitForTimeout(900);
 
     // Registered after the game's own listener, so it sees whether the browser's
@@ -615,7 +623,7 @@ async function main() {
     await mobile.route('https://start.ng/**', (route) => route.abort());
     await mobile.goto(`${base}/?touch`, { waitUntil: 'load' });
     await mobile.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await mobile.click('[data-action="start"]');
+    await startClassicFlight(mobile);
     await mobile.waitForTimeout(700);
 
     const layout = await mobile.evaluate(() => {
@@ -818,7 +826,7 @@ async function main() {
     await judderPage.route('https://start.ng/**', (route) => route.abort());
     await judderPage.goto(`${base}/`, { waitUntil: 'load' });
     await judderPage.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await judderPage.click('[data-action="start"]');
+    await startClassicFlight(judderPage);
     await judderPage.waitForTimeout(1200);
 
     const motion = await judderPage.evaluate(
@@ -906,7 +914,7 @@ async function main() {
     await budget.route('https://start.ng/**', (route) => route.abort());
     await budget.goto(`${base}/`, { waitUntil: 'load' });
     await budget.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await budget.click('[data-action="start"]');
+    await startClassicFlight(budget);
     await budget.waitForTimeout(1500);
 
     /*
@@ -1043,7 +1051,7 @@ async function main() {
     await zones.route('https://start.ng/**', (route) => route.abort());
     await zones.goto(`${base}/`, { waitUntil: 'load' });
     await zones.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await zones.click('[data-action="start"]');
+    await startClassicFlight(zones);
     await zones.waitForTimeout(900);
 
     const beforeZone = await zones.evaluate(() => {
@@ -1118,7 +1126,7 @@ async function main() {
     await fight.route('https://start.ng/**', (route) => route.abort());
     await fight.goto(`${base}/`, { waitUntil: 'load' });
     await fight.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await fight.click('[data-action="start"]');
+    await startClassicFlight(fight);
     await fight.waitForTimeout(1000);
 
     // Enemies arrive on their own, without being asked.
@@ -1254,7 +1262,7 @@ async function main() {
     await resources.route('https://start.ng/**', (route) => route.abort());
     await resources.goto(`${base}/`, { waitUntil: 'load' });
     await resources.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await resources.click('[data-action="start"]');
+    await startClassicFlight(resources);
     await resources.waitForTimeout(800);
 
     // A coin, dead ahead on the flight line, flown through for real.
@@ -1505,7 +1513,7 @@ async function main() {
     await life.evaluate(() => localStorage.clear());
     await life.reload({ waitUntil: 'load' });
     await life.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await life.click('[data-action="start"]');
+    await startClassicFlight(life);
     await life.waitForTimeout(600);
 
     // (a) Distance climbs with the aircraft, at the rate the aircraft is flying.
@@ -1683,7 +1691,7 @@ async function main() {
       menuBest: document.querySelector('[data-role="best"]')?.textContent ?? '',
     }));
 
-    await life.click('[data-action="start"]');
+    await startClassicFlight(life);
     await life.waitForTimeout(400);
     const shorter = await life.evaluate(async () => {
       const game = window.__sky.game;
@@ -1926,7 +1934,7 @@ async function main() {
       problems.push('closing the hangar did not restore keyboard focus');
     }
 
-    await pilot.click('.menu [data-action="start"]');
+    await startClassicFlight(pilot);
     await pilot.evaluate(() => {
       const game = window.__sky.game;
       game.aircraft.controller.distance = 100000;
@@ -1967,7 +1975,7 @@ async function main() {
     }
     await pilot.reload({ waitUntil: 'load' });
     await pilot.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
-    await pilot.click('.menu [data-action="start"]');
+    await startClassicFlight(pilot);
     const reloaded = await pilot.evaluate(() => window.__sky.telemetry());
     if (reloaded.aircraft !== 'viper' || reloaded.weapon !== 'rapid'
         || reloaded.balance !== reward.balance - 5400) {
@@ -2017,7 +2025,7 @@ async function main() {
     if (await route.evaluate(() => Boolean(window.testAudio))) {
       problems.push('the menu created audio before a user gesture');
     }
-    await route.click('.menu [data-action="start"]');
+    await startClassicFlight(route);
     await route.waitForFunction(() => window.testAudio?.state === 'running' && window.engineLoops === 1);
     await route.keyboard.down('Space');
     await route.waitForFunction(() => window.audioStarts > 0);
@@ -2070,7 +2078,7 @@ async function main() {
     if (await route.locator('.menu [data-action="sound"]').getAttribute('aria-pressed') !== 'false') {
       problems.push('the mute preference did not survive reload');
     }
-    await route.click('.menu [data-action="start"]');
+    await startClassicFlight(route);
     if (await route.evaluate(() => Boolean(window.testAudio))) {
       problems.push('muted flight started an audio context');
     }
@@ -2138,7 +2146,7 @@ async function main() {
       problems.push('the leaderboard overflows the phone viewport');
     }
     await stage10.keyboard.press('Escape');
-    await stage10.click('.menu [data-action="start"]');
+    await startClassicFlight(stage10);
     await stage10.evaluate(() => {
       const game = window.__sky.game;
       game.aircraft.controller.distance = 2300;
@@ -2223,7 +2231,7 @@ async function main() {
     const arcade = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     await arcade.goto(`${base}/?touch`, { waitUntil: 'load' });
     await arcade.waitForFunction(() => window.__sky?.ready);
-    await arcade.click('.menu [data-action="start"]');
+    await startClassicFlight(arcade);
     await arcade.waitForSelector('.hud-coin-guide:not([hidden])', { timeout: 4000 });
     await arcade.waitForFunction(() => window.__sky.telemetry().coins >= 4, null, { timeout: 7500 });
     const openingCoins = await arcade.evaluate(() => window.__sky.telemetry().coins);
@@ -2261,7 +2269,7 @@ async function main() {
     const opening = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await opening.goto(base, { waitUntil: 'load' });
     await opening.waitForFunction(() => window.__sky?.ready);
-    await opening.click('.menu [data-action="start"]');
+    await startClassicFlight(opening);
     await opening.waitForFunction(() => window.__sky.telemetry().coins >= 3, null, { timeout: 6000 });
     await opening.waitForSelector('.hud-hostile:not([hidden]):not(.is-edge)', { timeout: 5000 });
     await opening.waitForFunction(() => {
@@ -2282,7 +2290,7 @@ async function main() {
     });
     await firing.goto(`${base}/?touch`, { waitUntil: 'load' });
     await firing.waitForFunction(() => window.__sky?.ready);
-    await firing.getByRole('button', { name: 'Start flight' }).tap();
+    await startClassicFlight(firing);
     await firing.waitForFunction(() => window.__sky.telemetry().contacts?.target?.locked
       && document.querySelector('.hud-cue').textContent.includes('Hold Fire'));
     const openingFireBox = await firing.getByRole('button', { name: 'Fire', exact: true }).boundingBox();

@@ -13,7 +13,7 @@ export class MainMenu {
   #best;
   #runnerBest;
 
-  constructor(root, { onStart, onCourse, onPractice, onPanel, onPerf, onSound } = {}) {
+  constructor(root, { onCourse, onPractice, onPanel, onPerf, onSound } = {}) {
     this.#root = root;
 
     this.#element = document.createElement('div');
@@ -27,7 +27,6 @@ export class MainMenu {
           <p class="tagline">Fly three lanes, collect coins and shoot down enemy aircraft.</p>
           <div class="menu-actions">
             <button class="btn primary" type="button" data-action="course">Start runner course</button>
-            <button class="btn ghost" type="button" data-action="start">Start flight</button>
             <button class="btn ghost" type="button" data-action="hangar">Hangar</button>
             <button class="btn ghost" type="button" data-action="shop">Weapon shop</button>
           </div>
@@ -48,7 +47,6 @@ export class MainMenu {
     this.#best = this.#element.querySelector('[data-role="best"]');
     this.#runnerBest = this.#element.querySelector('[data-role="runner-best"]');
 
-    this.#element.querySelector('[data-action="start"]').addEventListener('click', () => onStart?.());
     this.#element.querySelector('[data-action="course"]').addEventListener('click', () => onCourse?.());
     this.#element.querySelector('[data-action="practice"]').addEventListener('click', () => onPractice?.());
     for (const action of ['hangar', 'shop', 'leaderboard']) {

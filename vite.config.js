@@ -34,8 +34,8 @@ function packedModelIds() {
  * 3. `publicDir: './public'` — `startng.json` and `cover.png` must sit next to
  *    `dist/index.html`; anything in `public/` is copied there verbatim.
  *
- * Output file names are stable (no content hashes) so committed builds produce
- * readable diffs and never leave stale hashed files behind in `dist/`.
+ * Content hashes let the release page request the matching game scripts and CSS
+ * even when the browser still caches files from an earlier release.
  */
 export default defineConfig({
   root: path('./src'),
@@ -64,9 +64,9 @@ export default defineConfig({
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: {
-        entryFileNames: 'assets/app.js',
-        chunkFileNames: 'assets/[name].js',
-        assetFileNames: 'assets/[name][extname]',
+        entryFileNames: 'assets/app-[hash].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
+        assetFileNames: 'assets/[name]-[hash][extname]',
       },
     },
   },
