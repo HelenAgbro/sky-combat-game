@@ -1825,6 +1825,10 @@ async function main() {
       game.aircraft.controller.fuel = 0;
     });
     await stage10.waitForFunction(() => document.querySelector('.results-ranking')?.textContent.includes('rank #2'));
+    if (await stage10.locator('.results [data-action="leaderboard"]').evaluate((button) =>
+      button.getBoundingClientRect().bottom > window.innerHeight)) {
+      problems.push('the ranked results actions did not fit on a phone');
+    }
     const sent = await connect.evaluate(() => window.requests.filter(({ type }) => type === 'startng:score'));
     if (sent.length !== 1 || sent[0].stats.distance < 2300 || sent[0].stats.coins !== 3 || sent[0].stats.kills !== 0
         || Object.keys(sent[0].stats).length !== 3) {
