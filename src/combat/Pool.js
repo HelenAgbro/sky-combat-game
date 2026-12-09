@@ -53,7 +53,20 @@ export class Pool {
 
   /** Take an object, or null when the pool is exhausted. */
   acquire() {
-    const item = this.#free.pop();
+    return this.#activate(this.#free.pop());
+  }
+
+  /** Take a particular variant from the same pool. */
+  acquireMatching(matches) {
+    const index = this.#free.findIndex(matches);
+    if (index < 0) return null;
+    const item = this.#free[index];
+    const last = this.#free.pop();
+    if (index < this.#free.length) this.#free[index] = last;
+    return this.#activate(item);
+  }
+
+  #activate(item) {
     if (!item) return null;
     item.active = true;
     item.slot = this.#active.length;

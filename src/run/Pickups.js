@@ -37,7 +37,7 @@ import {
 } from 'three';
 import { mergeStaticParts } from '../assets/mergeStaticParts.js';
 import { Pool } from '../combat/Pool.js';
-import { spheresOverlap } from '../combat/collisions.js';
+import { closestApproach, spheresOverlap } from '../combat/collisions.js';
 import { chooseSpawnPoint } from '../combat/spawn.js';
 import { POWERUP_IDS, getPowerup } from '../data/powerups.js';
 import { BOUNDS, RUN } from '../game/config.js';
@@ -468,11 +468,43 @@ export class Pickups {
       coin.position.copy(this.#coinPositions[i]);
       coin.age = 0;
       coin.roll = this.#random() * Math.PI * 2;
+      coin.scale = 1;
     }
 
     this.#openingTrail = false;
     this.#spawned.coins += n;
     return n;
+  }
+
+  placeCourseTrail(points, origin) {
+    if (this.#coins.freeCount < points.length) return;
+    for (const point of points) {
+      const coin = this.#coins.acquire();
+      coin.position.set(point.x, point.y, origin - point.distance);
+      coin.age = 0;
+      coin.roll = point.distance * 0.036;
+      coin.scale = 0.65;
+    }
+    this.#spawned.coins += points.length;
+  }
+
+  shiftCourseCoins(offset) {
+    for (const coin of this.#coins.active) coin.position.z += offset;
+  }
+
+  updateCourseCoins(dt, player) {
+    let collected = 0;
+    this.#coins.forEachActive((coin) => {
+      const ahead = player.position.z - coin.position.z;
+      coin.roll += dt * 1.9;
+      if (ahead < -20) this.#coins.release(coin);
+      else if (ahead < 10 && closestApproach(player.previousPosition, player.position, coin.position) <= 8.5) {
+        this.#coins.release(coin);
+        collected += this.#config.coins.value;
+        this.#spark(coin.position, '#ffd257', 7);
+      }
+    });
+    return collected;
   }
 
   /** Closest coin in the current forward half of the sky. */
@@ -718,6 +750,7 @@ export class Pickups {
     for (let i = 0; i < active.length; i += 1) {
       const coin = active[i];
       this.#dummy.position.copy(coin.position);
+      this.#dummy.scale.setScalar(coin.scale ?? 1);
       if (camera) this.#dummy.quaternion.copy(camera.quaternion);
       else this.#dummy.quaternion.identity();
       this.#dummy.quaternion.multiply(_roll.setFromAxisAngle(VIEW_AXIS, coin.roll));

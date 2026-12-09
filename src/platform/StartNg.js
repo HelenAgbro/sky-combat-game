@@ -15,9 +15,10 @@ export function runStats({ distance, coins, kills }) {
   return { distance: stat(distance), coins: stat(coins), kills: stat(kills) };
 }
 
-export function shareUrl(distance) {
+export function shareUrl(distance, runner = false) {
   const url = new URL('https://x.com/intent/post');
-  url.searchParams.set('text', `I flew ${formatDistance(stat(distance))} in Sky Combat. Can you beat my distance?`);
+  const game = runner ? 'the Sky Combat runner course' : 'Sky Combat';
+  url.searchParams.set('text', `I flew ${formatDistance(stat(distance))} in ${game}. Can you beat my distance?`);
   url.searchParams.set('url', `${START_NG}/games/${GAME_NAME}`);
   return url.href;
 }

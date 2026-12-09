@@ -26,7 +26,7 @@ export class LeaderboardScreen {
           <button class="btn ghost" type="button" data-action="back">← Back</button>
           <div class="leaderboard-pilot"></div>
         </header>
-        <h2 id="leaderboard-title">Flight leaderboard</h2>
+        <h2 id="leaderboard-title">Free-flight leaderboard</h2>
         <p class="leaderboard-note">Ranked by distance. Coins and shootdowns break ties.</p>
         <p class="leaderboard-status" role="status"></p>
         <table aria-label="Sky Combat rankings" hidden>

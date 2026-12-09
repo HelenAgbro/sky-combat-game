@@ -36,10 +36,11 @@ export class ResultsScreen {
           <div class="result"><span>Distance</span><b data-field="distance">0 m</b></div>
           <div class="result"><span>Best</span><b data-field="best">0 m</b></div>
           <div class="result"><span>Destroyed</span><b data-field="kills">0</b></div>
-          <div class="result"><span>Picked up</span><b data-field="coins">0</b></div>
+          <div class="result"><span>Coins</span><b data-field="coins">0</b></div>
           <div class="result"><span>Score</span><b data-field="score">0</b></div>
           <div class="result"><span>Time</span><b data-field="time">0:00</b></div>
           <div class="result"><span>Shots fired</span><b data-field="shots">0</b></div>
+          <div class="result result-course"><span>Bosses defeated</span><b data-field="bosses">0</b></div>
           <div class="result"><span>Accuracy</span><b data-field="accuracy">0%</b></div>
         </div>
         <p class="results-payout" data-field="payout"></p>
@@ -68,6 +69,7 @@ export class ResultsScreen {
       time: this.#element.querySelector('[data-field="time"]'),
       shots: this.#element.querySelector('[data-field="shots"]'),
       accuracy: this.#element.querySelector('[data-field="accuracy"]'),
+      bosses: this.#element.querySelector('[data-field="bosses"]'),
     };
 
     this.#title = this.#element.querySelector('.results-title');
@@ -93,11 +95,15 @@ export class ResultsScreen {
   show(telemetry) {
     // The title says what actually happened. An empty tank is not a destroyed aircraft, and
     // saying so is the difference between a loss the player understands and one they don't.
-    this.#title.textContent =
-      telemetry.reason === 'fuel' ? 'Out of fuel' : 'Aircraft destroyed';
+    this.#element.classList.toggle('is-course', Boolean(telemetry.runnerCourse));
+    const hazard = {
+      cliff: 'Hit the cliffs', tower: 'Hit a tower', storm: 'Lost in the storm',
+      gunfire: 'Shot down', missile: 'Hit by an enemy missile',
+    }[telemetry.reason];
+    this.#title.textContent = hazard ?? (telemetry.reason === 'fuel' ? 'Out of fuel' : 'Aircraft destroyed');
 
     this.#fields.distance.textContent = formatDistance(telemetry.distance ?? 0);
-    this.#share.href = shareUrl(telemetry.distance);
+    this.#share.href = shareUrl(telemetry.distance, telemetry.runnerCourse);
     this.#fields.best.textContent = formatDistance(telemetry.bestDistance ?? 0);
     this.#record.hidden = !telemetry.newBest;
 
@@ -115,6 +121,7 @@ export class ResultsScreen {
 
     this.#fields.shots.textContent = String(telemetry.shotsFired ?? 0);
     this.#fields.accuracy.textContent = `${Math.round((telemetry.accuracy ?? 0) * 100)}%`;
+    this.#fields.bosses.textContent = String(telemetry.bossesDefeated ?? 0);
 
     this.#element.classList.remove('is-hidden');
   }

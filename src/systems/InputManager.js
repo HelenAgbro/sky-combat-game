@@ -15,6 +15,15 @@ import {
   readControls,
 } from './controls.js';
 
+const RUNNER_KEYS = new Map([
+  ...KEY_BINDINGS.rollLeft.map((key) => [key, ['lane', -1]]),
+  ...KEY_BINDINGS.rollRight.map((key) => [key, ['lane', 1]]),
+  ...KEY_BINDINGS.climb.map((key) => [key, ['height', 1]]),
+  ...KEY_BINDINGS.dive.map((key) => [key, ['height', -1]]),
+  ['Space', ['fire']],
+  ['KeyM', ['missile']],
+]);
+
 export class InputManager {
   #pressed = new Set();
   #touch = null;
@@ -58,10 +67,10 @@ export class InputManager {
     return () => this.#listeners.get(event)?.delete(listener);
   }
 
-  #emit(event) {
+  #emit(event, ...args) {
     for (const listener of this.#listeners.get(event) ?? []) {
       try {
-        listener();
+        listener(...args);
       } catch (error) {
         console.error(`[SkyCombat] input listener for "${event}" failed`, error);
       }
@@ -104,9 +113,11 @@ export class InputManager {
     if (isGameplayKey) event.preventDefault();
 
     // Auto-repeat must not re-trigger a one-shot action such as pause.
-    if (event.repeat) return;
+    if (event.repeat || this.#pressed.has(code)) return;
 
     this.#pressed.add(code);
+    const command = RUNNER_KEYS.get(code);
+    if (command) this.#emit('runner', ...command);
 
     if (KEY_BINDINGS.pause.includes(code)) {
       // Give the keys back to the game: a focused button would otherwise keep the

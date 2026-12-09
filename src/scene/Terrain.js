@@ -277,15 +277,17 @@ export class Terrain {
    *
    * @param {{x:number, z:number}} focus the aircraft
    */
-  update(focus) {
+  update(focus, courseOrigin = 0) {
     if (this.#pool.length === 0) return;
 
-    const cell = cellOf(focus.x, focus.z, this.#field);
+    this.#group.position.z = courseOrigin;
+    const absoluteZ = focus.z - courseOrigin;
+    const cell = cellOf(focus.x, absoluteZ, this.#field);
     if (cell.cx === this.#cell.cx && cell.cz === this.#cell.cz) return;
     this.#cell = cell;
 
     const limit = Math.min(this.#pool.length, this.#wanted.length);
-    const count = islandsAround(focus, this.#field, this.#wanted, limit);
+    const count = islandsAround({ x: focus.x, z: absoluteZ }, this.#field, this.#wanted, limit);
 
     for (let i = 0; i < this.#pool.length; i += 1) {
       const mesh = this.#pool[i];

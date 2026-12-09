@@ -29,14 +29,11 @@ export class Projectiles {
   #material;
   #pool;
   #dummy = new Object3D();
-  #colour;
 
   /**
    * @param {{capacity:number, colour:string, name:string, radius?:number, length?:number}} options
    */
   constructor({ capacity, colour, name, radius = 0.09, length = 5.5 }) {
-    this.#colour = colour;
-
     this.#geometry = new CylinderGeometry(radius, radius, length, 5, 1, true);
     // Lay the rod along +Z, which is the axis the velocity is aligned to.
     this.#geometry.rotateX(Math.PI / 2);
@@ -58,6 +55,7 @@ export class Projectiles {
     this.#mesh.frustumCulled = false;
     this.#mesh.name = name;
     this.#mesh.renderOrder = 4;
+    this.#mesh.count = 0;
 
     this.#pool = new Pool({
       capacity,
@@ -72,7 +70,6 @@ export class Projectiles {
       }),
     });
 
-    this.#writeMatrices();
   }
 
   get mesh() {
@@ -127,7 +124,14 @@ export class Projectiles {
 
   releaseAll() {
     this.#pool.releaseAll();
-    this.#writeMatrices();
+    this.#mesh.count = 0;
+  }
+
+  shiftCourse(offset) {
+    for (const shot of this.#pool.active) {
+      shot.position.z += offset;
+      shot.previous.z += offset;
+    }
   }
 
   /**
@@ -137,38 +141,30 @@ export class Projectiles {
    * the swept collision test needs.
    */
   update(dt) {
-    const items = this.#pool.items;
-    for (let i = 0; i < items.length; i += 1) {
-      const shot = items[i];
-      if (!shot.active) continue;
-
+    const active = this.#pool.active;
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      const shot = active[i];
       shot.previous.copy(shot.position);
       shot.position.addScaledVector(shot.direction, shot.speed * dt);
       shot.age += dt;
       if (shot.age >= shot.life) this.#pool.release(shot);
     }
-
-    this.#writeMatrices();
   }
 
-  /** Point every live rod along its velocity; hide the rest. */
-  #writeMatrices() {
-    const items = this.#pool.items;
-    for (let i = 0; i < items.length; i += 1) {
-      const shot = items[i];
-      if (shot.active) {
-        this.#dummy.position.copy(shot.position);
-        this.#dummy.quaternion.setFromUnitVectors(AXIS, shot.direction);
-        // Length only: a heavier round is drawn longer, not fatter, so the pool's single
-        // geometry still fits every shot.
-        this.#dummy.scale.set(1, 1, shot.scale ?? 1);
-      } else {
-        this.#dummy.scale.set(0, 0, 0);
-      }
+  /** Upload only the live rounds, once per rendered frame and after hit resolution. */
+  updateVisuals() {
+    const active = this.#pool.active;
+    // A zero-instance draw keeps the shader ready without submitting geometry.
+    this.#mesh.count = active.length;
+    for (let i = 0; i < active.length; i += 1) {
+      const shot = active[i];
+      this.#dummy.position.copy(shot.position);
+      this.#dummy.quaternion.setFromUnitVectors(AXIS, shot.direction);
+      this.#dummy.scale.set(1, 1, shot.scale);
       this.#dummy.updateMatrix();
       this.#mesh.setMatrixAt(i, this.#dummy.matrix);
     }
-    this.#mesh.instanceMatrix.needsUpdate = true;
+    if (active.length) this.#mesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {

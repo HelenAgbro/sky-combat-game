@@ -14,6 +14,9 @@ import { getPowerup } from '../data/powerups.js';
 import { RUN } from '../game/config.js';
 import { formatDistance } from '../run/distance.js';
 
+const laneNames = ['Left', 'Centre', 'Right'];
+const damageNames = { gunfire: 'Hit by cannon fire', missile: 'Hit by an enemy missile' };
+
 export class HUD {
   #element;
   #fields;
@@ -24,10 +27,14 @@ export class HUD {
   #fireHint;
   #hitConfirmUntil = 0;
   #killCueUntil = 0;
+  #damageCueUntil = 0;
   #damage;
   #fuelBar;
   #fuelFill;
   #powers;
+  #boss;
+  #bossHull;
+  #milestone;
   #chips = new Map();
   #last = {};
   #lastHull = null;
@@ -41,12 +48,14 @@ export class HUD {
     this.#element.innerHTML = `
       <div class="hud-tower">
       <div class="hud-readout">
-        <div class="hud-item"><span>Speed</span><b data-field="speed">0</b><i>km/h</i></div>
+        <div class="hud-item hud-speed"><span>Speed</span><b data-field="speed">0</b><i>km/h</i></div>
         <div class="hud-item"><span>Altitude</span><b data-field="altitude">0</b><i>m</i></div>
         <div class="hud-item hud-distance" data-role="distance"><span>Distance</span><b data-field="distance">0 m</b></div>
         <div class="hud-item hud-coins" data-role="coins"><span>Coins</span><b data-field="coins">0</b></div>
-        <div class="hud-item"><span>Kills</span><b data-field="kills">0</b></div>
+        <div class="hud-item hud-kills"><span>Kills</span><b data-field="kills">0</b></div>
         <div class="hud-item hud-hull"><span>Hull</span><b data-field="hull">100</b><i>%</i></div>
+        <div class="hud-item hud-runner-item"><span>Lane</span><b data-field="lane">Centre</b></div>
+        <div class="hud-item hud-runner-item"><span>Missiles</span><b data-field="missiles">3</b></div>
         <div class="hud-fuel" data-role="fuel">
           <span>Fuel</span>
           <span class="hud-fuel-track"><i data-role="fuel-fill"></i></span>
@@ -55,8 +64,14 @@ export class HUD {
       </div>
       <div class="hud-strip" data-role="pilot">
         <p class="hud-zone" data-field="zone" role="status"></p>
+        <p class="hud-zone hud-pace" data-field="pace" hidden></p>
         <div class="hud-powers" data-role="powers"></div>
       </div>
+      <div class="hud-boss" data-role="boss" hidden>
+        <span>Storm Carrier</span>
+        <progress max="100" value="100" aria-label="Storm Carrier hull"></progress>
+      </div>
+      <p class="hud-milestone" data-role="milestone" role="status" hidden></p>
       <p class="hud-warning" data-role="warning" role="status" hidden></p>
       </div>
       <div class="hud-reticle" data-role="reticle" aria-hidden="true"></div>
@@ -72,6 +87,8 @@ export class HUD {
       <p class="hud-cue" data-role="flight-cue" role="status" hidden></p>
       <div class="hud-damage" data-role="damage" aria-hidden="true"></div>
       ${showKeyHint ? '<p class="hud-hint">W A S D or arrows to fly · Shift to boost · Space to fire · P to pause</p>' : ''}
+      <p class="hud-hint hud-runner-hint">← → Switch lanes · ↑ ↓ Climb or descend · Space Fire · M Missile · P Pause</p>
+      <p class="hud-hint hud-runner-swipe">Swipe left or right to switch lanes. Swipe up or down to change height.</p>
     `;
 
     this.#fields = {
@@ -83,6 +100,9 @@ export class HUD {
       kills: this.#element.querySelector('[data-field="kills"]'),
       hull: this.#element.querySelector('[data-field="hull"]'),
       fuel: this.#element.querySelector('[data-field="fuel"]'),
+      lane: this.#element.querySelector('[data-field="lane"]'),
+      missiles: this.#element.querySelector('[data-field="missiles"]'),
+      pace: this.#element.querySelector('[data-field="pace"]'),
     };
     this.#warning = this.#element.querySelector('[data-role="warning"]');
     this.#reticle = this.#element.querySelector('[data-role="reticle"]');
@@ -97,6 +117,9 @@ export class HUD {
     this.#powers = this.#element.querySelector('[data-role="powers"]');
     this.#distanceItem = this.#element.querySelector('[data-role="distance"]');
     this.#coinPulseTarget = this.#element.querySelector('[data-role="coins"]');
+    this.#boss = this.#element.querySelector('[data-role="boss"]');
+    this.#bossHull = this.#boss.querySelector('progress');
+    this.#milestone = this.#element.querySelector('[data-role="milestone"]');
     root.append(this.#element);
   }
 
@@ -112,7 +135,17 @@ export class HUD {
 
   /** @param {object} telemetry from `Game.telemetry()` */
   update(telemetry) {
-    this.#set('zone', telemetry.zoneName ?? '');
+    const practice = telemetry.runnerPractice;
+    const runner = practice || telemetry.runnerCourse;
+    this.#element.classList.toggle('is-runner', runner);
+    this.#element.classList.toggle('is-course', telemetry.runnerCourse);
+    const zone = practice ? 'Runner practice' : telemetry.runnerCourse ? 'Runner course' : telemetry.zoneName ?? '';
+    this.#set('zone', zone);
+    if (runner) {
+      this.#set('lane', laneNames[telemetry.lane + 1]);
+      this.#set('missiles', String(telemetry.missiles));
+    }
+    this.#updateCourseProgress(telemetry);
     this.#set('speed', Math.round(telemetry.speed * 3.6).toString());
     this.#set('altitude', Math.round(telemetry.altitude).toString());
 
@@ -121,7 +154,7 @@ export class HUD {
 
     // Past the local record, the number turns into the accent colour: the one moment in a run
     // where a glance at the readout means something beyond "how far have I got".
-    const record = (telemetry.bestDistance ?? 0) > 0 && metres > telemetry.bestDistance;
+    const record = !practice && (telemetry.bestDistance ?? 0) > 0 && metres > telemetry.bestDistance;
     if (this.#last.record !== record) {
       this.#last.record = record;
       this.#distanceItem.classList.toggle('is-record', record);
@@ -147,11 +180,25 @@ export class HUD {
     this.#updateGuide('balloon', telemetry.contacts?.balloon, 'Balloon');
     this.#updateFlightCue(telemetry);
 
-    const warning = this.#warningText(telemetry, hull);
+    const warning = practice ? null : this.#warningText(telemetry, hull);
     if (this.#last.warning !== warning) {
       this.#last.warning = warning;
       this.#warning.textContent = warning ?? '';
       this.#warning.hidden = !warning;
+    }
+  }
+
+  #updateCourseProgress({ runnerCourse, coursePace, courseBoss, courseMilestone, speed }) {
+    this.#fields.pace.hidden = !runnerCourse;
+    if (runnerCourse) this.#set('pace', `Pace ${coursePace} · ${Math.round(speed * 3.6)} km/h`);
+    this.#boss.hidden = !runnerCourse || !courseBoss;
+    if (courseBoss) this.#bossHull.value = Math.ceil(100 * courseBoss.hull / courseBoss.maxHull);
+    const text = courseMilestone
+      ? `${courseMilestone.number} km · +${courseMilestone.coins} coins${courseMilestone.missiles ? ' · +1 missile' : ''}` : '';
+    if (this.#last.milestone !== text) {
+      this.#last.milestone = text;
+      this.#milestone.textContent = text;
+      this.#milestone.hidden = !text;
     }
   }
 
@@ -314,13 +361,22 @@ export class HUD {
   }
 
   #updateFlightCue(telemetry) {
-    const { elapsed, shotsHit, kills, contacts, underFire, lastKill } = telemetry;
+    const { elapsed, shotsHit, kills, contacts, underFire, lastKill, hull, lastDamageSource, runnerCourse } = telemetry;
+    if (elapsed < this.#last.elapsed) {
+      this.#hitConfirmUntil = 0;
+      this.#killCueUntil = 0;
+      this.#damageCueUntil = 0;
+    }
+    this.#last.elapsed = elapsed;
     if (shotsHit > (this.#last.shotsHit ?? 0)) this.#hitConfirmUntil = elapsed + 0.18;
     if (kills > (this.#last.kills ?? 0)) this.#killCueUntil = elapsed + 1.4;
+    if (runnerCourse && hull < this.#last.cueHull && damageNames[lastDamageSource]) this.#damageCueUntil = elapsed + 1.15;
+    this.#last.cueHull = hull;
     this.#last.shotsHit = shotsHit;
     this.#last.kills = kills;
 
     const ready = Boolean(contacts?.target?.locked);
+    this.#element.classList.toggle('has-course-lock', runnerCourse && ready);
     const hit = elapsed < this.#hitConfirmUntil;
     if (ready !== this.#last.ready || hit !== this.#last.hit) {
       this.#last.ready = ready;
@@ -331,7 +387,41 @@ export class HUD {
 
     let message = '';
     let tone = 'route';
-    if (underFire) {
+    if (runnerCourse) {
+      const gate = telemetry.courseGate;
+      const threat = telemetry.courseThreat;
+      if (gate?.distance < telemetry.speed * 0.7 || (gate?.distance < telemetry.speed * 0.96 && !threat)) {
+        const name = { cliff: 'Cliffs', tower: 'Towers', storm: 'Storm' }[gate.kind];
+        const lane = laneNames[gate.lane + 1].toLowerCase();
+        tone = 'avoid';
+        message = `${name} ahead · clear gap in the ${lane} lane`;
+      } else if (threat) {
+        const targets = laneNames.filter((_, index) => (threat.lanes & (1 << index)) !== 0);
+        const gap = laneNames.find((_, index) => (threat.lanes & (1 << index)) === 0);
+        const plural = targets.length > 1;
+        const lanes = `${targets.join(' and ').toLowerCase()} ${plural ? 'lanes' : 'lane'}`;
+        const height = threat.height === 0 ? '' : threat.height > 0 ? ' · high' : ' · low';
+        const weapon = threat.kind === 'missile' ? (plural ? 'Missiles' : 'Missile') : 'Cannon';
+        tone = 'danger';
+        if (threat.incoming) message = `${weapon} incoming · ${lanes}${height}`;
+        else {
+          const underAim = (threat.lanes & (1 << (telemetry.lane + 1))) !== 0 && telemetry.heightBand === threat.height;
+          const response = plural ? ` · ${gap} clear` : underAim ? ' · fire or dodge' : '';
+          message = `${weapon} aimed at ${lanes}${height}${response}`;
+        }
+      } else if (elapsed < this.#damageCueUntil) {
+        tone = 'danger';
+        message = damageNames[lastDamageSource] ?? '';
+      } else if (lastKill && elapsed < this.#killCueUntil) {
+        tone = 'hit';
+        message = `${lastKill} down · +${telemetry.lastKillCoins} coins`;
+      } else if (contacts?.target) {
+        tone = 'danger';
+        message = ready ? `${this.#fireHint} to shoot` : 'Line up with the red target to fire';
+      } else if (elapsed < 1.5) {
+        message = 'Follow the gold coin trail';
+      }
+    } else if (underFire) {
       tone = 'danger';
       message = ready ? `Under fire · ${this.#fireHint} to return fire` : 'Under fire · turn away from the incoming shots';
     } else if (lastKill && elapsed < this.#killCueUntil) {
@@ -346,7 +436,7 @@ export class HUD {
     } else if (contacts?.target && (kills === 0 || elapsed < 16)) {
       tone = 'danger';
       message = 'Turn toward the red target';
-    } else if (elapsed < 3.6) {
+    } else if (!telemetry.runnerPractice && elapsed < 3.6) {
       message = 'Follow the gold coin trail';
     }
     if (message !== this.#last.cue || tone !== this.#last.cueTone) {
@@ -383,6 +473,8 @@ export class HUD {
       this.#lastHull = null;
       this.#hitConfirmUntil = 0;
       this.#killCueUntil = 0;
+      this.#damageCueUntil = 0;
+      delete this.#last.cueHull;
       delete this.#last.coins;
       delete this.#last.shotsHit;
       delete this.#last.kills;

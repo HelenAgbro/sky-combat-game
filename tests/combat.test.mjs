@@ -10,10 +10,11 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Vector3 } from 'three';
+import { Matrix4, Vector3 } from 'three';
 import { aimDirection } from '../src/combat/Combat.js';
 
 import { Pool } from '../src/combat/Pool.js';
+import { Projectiles } from '../src/combat/Projectiles.js';
 import { closestApproach, spheresOverlap, sweptSphereHit } from '../src/combat/collisions.js';
 import { difficultyAt, rampBetween } from '../src/combat/difficulty.js';
 import { PATTERNS, bearingTo, orientationFrom, steerAngle } from '../src/combat/motion.js';
@@ -23,6 +24,27 @@ import { ZONES, getZone } from '../src/data/zones.js';
 import { COMBAT } from '../src/game/config.js';
 import { createSeededRandom, shortestAngle } from '../src/game/math.js';
 import { blendHex, blendNumber, blendZones, parseHex, toHex } from '../src/scene/zoneBlend.js';
+
+test('projectile visuals draw only live rounds after a hit or expiry', () => {
+  const shots = new Projectiles({ capacity: 8, colour: '#fffbad', name: 'test-rounds' });
+  try {
+    const direction = new Vector3(0, 0, -1);
+    const used = shots.fire(new Vector3(1, 0, 0), direction, 20, 1);
+    shots.fire(new Vector3(2, 0, 0), direction, 20, 1);
+    shots.update(0.1);
+    shots.release(used);
+    shots.updateVisuals();
+    const matrix = new Matrix4();
+    shots.mesh.getMatrixAt(0, matrix);
+    assert.equal(shots.mesh.count, 1);
+    assert.deepEqual(new Vector3().setFromMatrixPosition(matrix).toArray(), [2, 0, -2]);
+    shots.update(1);
+    shots.updateVisuals();
+    assert.equal(shots.mesh.count, 0);
+  } finally {
+    shots.dispose();
+  }
+});
 
 /** A player heading along -Z at 420 m, which is where a run starts. */
 function player({ x = 0, y = 420, z = 0 } = {}) {

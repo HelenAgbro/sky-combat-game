@@ -146,9 +146,9 @@ export class World {
   }
 
   /** Keep the surface under the aircraft and drift the wave normals. */
-  update(dt, focus) {
+  update(dt, focus, courseOrigin = 0) {
     this.#sea.position.x = Math.round(focus.x / this.#period) * this.#period;
-    this.#sea.position.z = Math.round(focus.z / this.#period) * this.#period;
+    this.#sea.position.z = Math.round((focus.z - courseOrigin) / this.#period) * this.#period + courseOrigin;
 
     const offset = this.#textures.normalMap.offset;
     offset.x = (offset.x + dt * this.#waveRate * 0.0045) % 1;

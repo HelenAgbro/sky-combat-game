@@ -9,6 +9,7 @@
  */
 import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { CAMERA, FLIGHT, RENDER } from '../game/config.js';
+import { RUNNER } from '../aircraft/RunnerController.js';
 
 const WORLD_UP = new Vector3(0, 1, 0);
 
@@ -46,8 +47,14 @@ export class CameraController {
     this.#shake = Math.min(CAMERA.maxShake, this.#shake + amount);
   }
 
+  shiftCourse(offset) {
+    this.#camera.position.z += offset;
+    this.#lastPosition.z += offset;
+  }
+
   /** Place the camera immediately, with no easing. Used when a run starts. */
   snap(aircraft) {
+    this.#shake = 0;
     this.#composeDesired(aircraft);
     this.#camera.position.copy(_desired);
     this.#camera.up.copy(_blendedUp);
@@ -79,6 +86,20 @@ export class CameraController {
 
   /** Compute the ideal position and the look-at point for this frame. */
   #composeDesired(aircraft) {
+    if (this.runner) {
+      const position = aircraft.renderPosition;
+      const vertical = Math.tan(MathUtils.degToRad(this.#camera.fov / 2));
+      const horizontal = vertical * this.#camera.aspect;
+      const lateralFollow = 0.68;
+      const radius = CAMERA.fitRadius + RUNNER.laneSpacing * (1 - lateralFollow);
+      const distance = Math.max(30, radius * CAMERA.fitMargin / Math.max(0.05, Math.min(vertical, horizontal)));
+      const height = distance * 0.29;
+      _desired.set(position.x * lateralFollow, FLIGHT.startAltitude + (position.y - FLIGHT.startAltitude) * 0.72 + height, position.z + distance);
+      _lookAt.set(_desired.x, _desired.y - height * 1.2, position.z - 24);
+      _blendedUp.copy(WORLD_UP);
+      return;
+    }
+
     _forward.copy(aircraft.forward);
     this.#composeUp(aircraft);
 
@@ -116,6 +137,7 @@ export class CameraController {
     // its substeps, so predicting travel from airspeed and frame time can overshoot.
     _travel.subVectors(aircraft.renderPosition, this.#lastPosition);
     this.#lastPosition.copy(aircraft.renderPosition);
+    if (this.runner) _travel.set(0, 0, _travel.z);
     const positionAlpha = 1 - Math.exp(-this.#positionDamping * dt);
     this.#camera.position.lerp(_desired, positionAlpha).addScaledVector(_travel, 1 - positionAlpha);
 

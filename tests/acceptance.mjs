@@ -24,6 +24,11 @@
  *  16. start.ng profile, authenticated score and public rankings;
  *  17. short steering taps and collecting a natural opening coin trail;
  *  18. the opening attack, a real hostile hit, a marked balloon, and a touch-triggered kill.
+ *  19. runner practice responds to taps, supports simultaneous swipe and fire, and frames the jet.
+ *  20. the runner course awards its opening trail, accepts a mobile dodge and tracks hull loss.
+ *  21. runner fighter and drone attacks are readable, avoidable, and reward an aimed kill.
+ *  22. the runner accelerates, pays milestones, and presents a beatable boss with open lanes.
+ *  23. the packaged runner loads from a relative path and its small-phone controls and results fit.
  *
  * This is not decoration. Check 1 caught the wingtips leaving the frame on a phone while
  * the camera offset was a fixed distance; check 8 is what would catch a scene that leaks
@@ -35,6 +40,9 @@ import { chromium } from 'playwright-core';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../tools/serve.mjs';
+import { RUNNER } from '../src/aircraft/RunnerController.js';
+import { BOSS_KILL_COINS, BOSS_KILL_SCORE, RUNNER_ATTACKS, RUNNER_KILL_COINS } from '../src/combat/runnerWaves.js';
+import { BEST_DISTANCE_KEY, RUNNER_BEST_DISTANCE_KEY } from '../src/run/progress.js';
 import { COMBAT } from '../src/game/config.js';
 import { ZONES, ZONE_LEG_METRES } from '../src/data/zones.js';
 import { formatDistance } from '../src/run/distance.js';
@@ -100,6 +108,315 @@ const MEASURE = `
     };
   })()
 `;
+
+async function checkRunnerPractice(browser, base, problems) {
+  const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await desktop.goto(base);
+  await desktop.getByRole('button', { name: 'Practice runner controls' }).click();
+  await desktop.waitForFunction(() => window.__sky.telemetry().distance > 0);
+
+  // A tap entirely between simulation steps still has to change lanes.
+  await desktop.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', repeat: true }));
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' }));
+  });
+  await desktop.keyboard.press('ArrowUp');
+  await desktop.waitForFunction(() => window.__sky.game.aircraft.position.x > 20);
+  const right = await desktop.evaluate(() => window.__sky.telemetry());
+  if (right.lane !== 1 || right.heightBand !== 1 || right.fuel !== 1 || right.speed !== RUNNER.speed) {
+    problems.push('runner did not hold the selected lane and height at automatic speed');
+  }
+  if (!(await desktop.evaluate(MEASURE)).fullyInside) problems.push('runner jet was clipped on desktop');
+
+  for (let shot = 0; shot < 4; shot += 1) {
+    await desktop.keyboard.press('KeyM');
+    const missiles = Math.max(0, 2 - shot);
+    await desktop.waitForFunction((remaining) => window.__sky.telemetry().missiles === remaining, missiles);
+  }
+  await desktop.keyboard.press('KeyP');
+  const pausedAt = await desktop.evaluate(() => window.__sky.telemetry().distance);
+  await desktop.keyboard.press('ArrowLeft');
+  const paused = await desktop.evaluate(() => window.__sky.telemetry());
+  if (paused.lane !== 1 || paused.distance !== pausedAt) problems.push('runner accepted movement while paused');
+  await desktop.getByRole('button', { name: 'Restart', exact: true }).click();
+  const restarted = await desktop.evaluate(() => window.__sky.telemetry());
+  if (restarted.lane !== 0 || restarted.heightBand !== 0 || restarted.missiles !== 3) {
+    problems.push('runner restart did not reset lane, height, and ammunition');
+  }
+  await desktop.keyboard.press('KeyP');
+  await desktop.getByRole('button', { name: 'Main menu', exact: true }).click();
+  const returned = await desktop.evaluate(() => window.__sky.telemetry());
+  if (returned.runnerPractice || returned.balance !== right.balance || returned.bestDistance !== right.bestDistance) {
+    problems.push('runner practice changed recorded progress or stayed active in the main menu');
+  }
+  await desktop.close();
+
+  const mobile = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 1,
+  });
+  await mobile.goto(`${base}/?touch`);
+  await mobile.getByRole('button', { name: 'Practice runner controls' }).tap();
+  const fire = await mobile.getByRole('button', { name: 'Fire', exact: true }).boundingBox();
+  const missile = mobile.getByRole('button', { name: 'Missile', exact: true });
+  const missileBox = await missile.boundingBox();
+  if (Math.min(fire.width, fire.height, missileBox.width, missileBox.height) < 44) {
+    problems.push('runner weapon controls are too small to tap');
+  }
+
+  const touch = await mobile.context().newCDPSession(mobile);
+  const firing = { x: fire.x + fire.width / 2, y: fire.y + fire.height / 2, id: 1 };
+  const steering = { x: 150, y: 490, id: 2 };
+  const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await send('touchStart', [firing]);
+  await send('touchStart', [firing, steering]);
+  await send('touchMove', [firing, { ...steering, x: 74 }]);
+  await mobile.waitForFunction(() => {
+    const run = window.__sky.telemetry();
+    return run.lane === -1 && run.shotsFired > 0;
+  });
+  await send('touchEnd', []);
+  await missile.tap();
+  await mobile.waitForFunction(() => window.__sky.telemetry().missiles === 2);
+
+  await send('touchStart', [steering]);
+  await send('touchMove', [{ ...steering, y: 560 }]);
+  await send('touchEnd', []);
+  await mobile.waitForFunction(() => window.__sky.telemetry().heightBand === -1);
+  if (!(await mobile.evaluate(MEASURE)).fullyInside) problems.push('runner jet was clipped in portrait');
+  await mobile.setViewportSize({ width: 844, height: 390 });
+  await mobile.waitForFunction(() => window.__sky.game.camera.aspect > 2);
+  if (!(await mobile.evaluate(MEASURE)).fullyInside) problems.push('runner jet was clipped in landscape');
+  await mobile.close();
+}
+
+async function swipeRunnerRight(mobile) {
+  const touch = await mobile.context().newCDPSession(mobile);
+  for (const [type, touchPoints] of [
+    ['touchStart', [{ x: 97, y: 515 }]],
+    ['touchMove', [{ x: 177, y: 515 }]],
+    ['touchEnd', []],
+  ]) await touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await touch.detach();
+}
+
+async function checkRunnerCourse(browser, base, problems) {
+  const mobile = await browser.newPage({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1,
+  });
+  await mobile.goto(`${base}/?touch`);
+  await mobile.getByRole('button', { name: 'Start runner course' }).tap();
+  await mobile.waitForFunction(() => window.__sky.telemetry().coins === 7);
+  await swipeRunnerRight(mobile);
+  await mobile.waitForFunction(() => window.__sky.telemetry().distance >= 319);
+  const throughGap = await mobile.evaluate(() => window.__sky.telemetry());
+  if (throughGap.lane !== 1 || throughGap.coins !== 12 || throughGap.hull !== throughGap.hullMax) {
+    problems.push(`swiping into the opening gap collected ${throughGap.coins} coins with ${throughGap.hull} hull`);
+  }
+  await mobile.close();
+
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await desktop.goto(base);
+  await desktop.getByRole('button', { name: 'Start runner course' }).click();
+  await desktop.waitForFunction(() => window.__sky.telemetry().distance > 308);
+  const firstHit = await desktop.evaluate(() => window.__sky.telemetry());
+  if (firstHit.coins !== 7 || firstHit.hull !== firstHit.hullMax - COMBAT.obstacles.damage) {
+    problems.push('the opening cliff did not apply exactly one hit');
+  }
+  await desktop.waitForFunction(() => window.__sky.telemetry().distance > 560);
+  await desktop.keyboard.press('ArrowLeft');
+  await desktop.getByRole('heading', { name: 'Hit the cliffs' }).waitFor();
+  await desktop.waitForFunction(() => !window.__sky.telemetry().banking);
+  const finished = await desktop.evaluate(() => window.__sky.telemetry());
+  if (finished.hull !== 0 || finished.payout !== finished.coins || finished.balance !== firstHit.balance + finished.payout) {
+    problems.push('runner hull loss did not bank the run coins once');
+  }
+  const records = await desktop.evaluate(([runner, legacy]) => [localStorage.getItem(runner), localStorage.getItem(legacy)],
+    [RUNNER_BEST_DISTANCE_KEY, BEST_DISTANCE_KEY]);
+  if (Number(records[0]) !== finished.bestDistance || records[1] !== null) {
+    problems.push('runner records were not stored independently of the original flight mode');
+  }
+  await desktop.getByRole('button', { name: 'Fly again' }).click();
+  const replay = await desktop.evaluate(() => window.__sky.telemetry());
+  if (!replay.runnerCourse || replay.coins !== 0 || replay.hull !== replay.hullMax || replay.lane !== 0) {
+    problems.push('course replay did not reset the run and keep the active mode');
+  }
+  await desktop.close();
+}
+
+async function checkRunnerCombat(browser, base, problems) {
+  const start = async (page, steer = (desktop) => desktop.keyboard.press('ArrowRight')) => {
+    await page.goto(base);
+    await page.getByRole('button', { name: 'Start runner course' }).click();
+    await page.waitForFunction(() => window.__sky.telemetry().coins === 7);
+    await steer(page);
+    await page.waitForFunction(() => window.__sky.telemetry().contacts?.target?.locked);
+  };
+
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await start(desktop);
+  await desktop.locator('.hud-hostile').filter({ hasText: /fighter/ }).waitFor({ state: 'visible' });
+  await desktop.keyboard.down('Space');
+  await desktop.waitForFunction(() => window.__sky.telemetry().kills === 1);
+  await desktop.keyboard.up('Space');
+  const gun = await desktop.evaluate(() => window.__sky.telemetry());
+  if (gun.coins !== 12 + RUNNER_KILL_COINS || gun.combatScore !== COMBAT.enemies.scorePerKill || gun.shotsHit < 2) {
+    problems.push('the cannon kill did not earn its coins or score');
+  }
+  await desktop.close();
+
+  const evasive = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await start(evasive);
+  await evasive.getByText(/Cannon aimed at right lane/).waitFor();
+  await evasive.waitForFunction(() => window.__sky.telemetry().hull < window.__sky.telemetry().hullMax);
+  const cannonHit = await evasive.evaluate(() => window.__sky.telemetry());
+  if (cannonHit.lastDamageSource !== 'gunfire' || cannonHit.hullMax - cannonHit.hull !== RUNNER_ATTACKS.cannon.damage) {
+    problems.push('staying in the telegraphed cannon lane did not cause the expected damage');
+  }
+  await evasive.keyboard.press('ArrowLeft');
+  await evasive.keyboard.press('ArrowLeft');
+  await evasive.waitForFunction(() => window.__sky.telemetry().distance > 570);
+  await evasive.keyboard.press('ArrowRight');
+  await evasive.getByText(/Missile aimed at centre lane/).waitFor();
+  await evasive.waitForFunction(() => window.__sky.telemetry().enemyMissilesFired === 1);
+  await evasive.keyboard.press('ArrowRight');
+  await evasive.waitForFunction(() => window.__sky.telemetry().distance > 1150);
+  const dodged = await evasive.evaluate(() => window.__sky.telemetry());
+  if (dodged.hull !== cannonHit.hull || dodged.lane !== 1) problems.push('a lane change did not evade the drone missile');
+  await evasive.waitForFunction(() => window.__sky.telemetry().enemies === 2);
+  await evasive.close();
+
+  const mobile = await browser.newPage({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1,
+  });
+  await start(mobile, swipeRunnerRight);
+  await mobile.getByRole('button', { name: 'Missile', exact: true }).tap();
+  await mobile.waitForFunction(() => window.__sky.telemetry().kills === 1);
+  const missile = await mobile.evaluate(() => window.__sky.telemetry());
+  if (missile.missiles !== 2 || missile.shotsHit !== 1 || missile.coins !== 12 + RUNNER_KILL_COINS) {
+    problems.push('one mobile missile did not spend one round and earn the kill');
+  }
+  await mobile.close();
+}
+
+async function checkRunnerProgression(browser, base, problems) {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1,
+  });
+  await page.goto(base);
+  await page.getByRole('button', { name: 'Start runner course' }).tap();
+  await page.getByRole('button', { name: 'Missile', exact: true }).tap();
+  await page.waitForFunction(() => {
+    const game = window.__sky.game;
+    const flight = window.__sky.telemetry();
+    if (flight.courseBoss || flight.state === 'results') return true;
+    const { courseGate: gate, courseThreat: threat, lane, heightBand } = flight;
+    if (gate?.distance < 110 && lane !== gate.lane) game.runnerCommand('lane', Math.sign(gate.lane - lane));
+    else if (threat && heightBand === threat.height && (threat.lanes & (1 << (lane + 1)))) {
+      const gap = [-1, 0, 1].find((candidate) => !(threat.lanes & (1 << (candidate + 1))));
+      game.runnerCommand('lane', Math.sign(gap - lane));
+    }
+    return false;
+  }, null, { timeout: 45_000 });
+  const arrived = await page.evaluate(() => window.__sky.telemetry());
+  if (!arrived.courseBoss || arrived.speed <= RUNNER.speed || arrived.coursePace < 2 ||
+    arrived.courseMilestone?.number !== 2 || arrived.missiles !== 3) {
+    problems.push('runner did not speed up and resupply at the milestone before the boss');
+    await page.close();
+    return;
+  }
+  await page.getByRole('progressbar', { name: 'Storm Carrier hull' }).waitFor();
+  await page.getByText(/Missiles aimed at left and right lanes/).waitFor();
+  if (arrived.lane !== 0) await page.keyboard.press(arrived.lane < 0 ? 'ArrowRight' : 'ArrowLeft');
+  await page.waitForFunction(() => {
+    const threat = window.__sky.telemetry().courseThreat;
+    return threat?.incoming && threat.lanes === 5;
+  });
+  const before = await page.evaluate(() => window.__sky.telemetry());
+  await page.getByRole('button', { name: 'Missile', exact: true }).tap();
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => {
+    const flight = window.__sky.telemetry();
+    return flight.bossesDefeated === 1 || !flight.courseBoss;
+  });
+  await page.keyboard.up('Space');
+  const won = await page.evaluate(() => window.__sky.telemetry());
+  if (won.bossesDefeated !== 1 || won.hull !== before.hull || won.missiles !== 3 ||
+    won.coins - before.coins < BOSS_KILL_COINS || won.lastKillCoins !== BOSS_KILL_COINS ||
+    won.combatScore - before.combatScore !== BOSS_KILL_SCORE) {
+    problems.push('the boss volley was not avoidable or the boss did not pay its rewards once');
+  }
+  await page.close();
+}
+
+async function checkRunnerSmallScreen(browser, base, problems) {
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1,
+  });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route(`${base}/release/**`, async (route) => {
+    const asset = new URL(route.request().url());
+    const response = await route.fetch({ url: base + asset.pathname.slice('/release'.length) + asset.search });
+    await route.fulfill({ response });
+  });
+  await page.goto(`${base}/release/?touch`);
+  const back = page.getByRole('link', { name: '← start.ng', exact: true });
+  await back.waitFor();
+  await page.locator('.menu-inner').evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  if (!(await back.evaluate((link) => {
+    const box = link.getBoundingClientRect();
+    return link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }))) problems.push('the pilot card covered the start.ng back link on a small phone');
+  if (!(await page.locator('.menu').evaluate((menu) => menu.scrollWidth === menu.clientWidth &&
+    [...menu.querySelectorAll('.menu-actions button')].every((button) => {
+      const rect = button.getBoundingClientRect();
+      return rect.height >= 44 && rect.left >= 16 && rect.right <= innerWidth - 16;
+    })))) problems.push('the main menu buttons did not fit at 320 px');
+  await page.getByRole('button', { name: 'Start runner course' }).tap();
+  await page.getByRole('button', { name: 'Pause flight' }).tap();
+  await page.waitForFunction(() => window.__sky.telemetry().state === 'paused');
+  const paused = await page.evaluate(() => window.__sky.telemetry().distance);
+  await page.waitForTimeout(150);
+  if (paused !== await page.evaluate(() => window.__sky.telemetry().distance)) problems.push('phone pause let the course advance');
+  await page.getByRole('button', { name: 'Resume', exact: true }).tap();
+  await page.waitForFunction(() => window.__sky.telemetry().distance > 185);
+  const mobileHud = await page.evaluate(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const controls = ['.touch-fire', '.touch-missile', '.touch-pause'].map(box);
+    return controls.every((rect) => rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth
+      && rect.top >= 0 && rect.bottom <= innerHeight) && box('.hud-tower').right <= controls[2].left;
+  });
+  if (!mobileHud || !(await page.evaluate(MEASURE)).fullyInside) problems.push('runner controls or jet clipped at 320 px');
+
+  await page.evaluate(async (grace) => {
+    const game = window.__sky.game;
+    for (let hit = 0; hit < 3 && game.state.current === 'flying'; hit += 1) {
+      game.combat.hitCourseHazard('cliff', game.aircraft.position);
+      if (hit < 2) await new Promise((resolve) => setTimeout(resolve, (grace + 0.09) * 1000));
+    }
+  }, COMBAT.hull.grace);
+  const share = page.getByRole('link', { name: 'Share on X' });
+  await share.waitFor();
+  const result = new URL(await share.getAttribute('href'));
+  if (!result.searchParams.get('text')?.includes('runner course') ||
+    result.searchParams.get('url') !== 'https://start.ng/games/sky-combat') {
+    problems.push('small-phone runner share did not contain the run and game link');
+  }
+  const shareBox = await share.boundingBox();
+  if (!shareBox || shareBox.height < 44 || shareBox.y + shareBox.height > 568) {
+    problems.push('the Share on X button did not fit in the first results view on a small phone');
+  }
+  if (await page.locator('.results').evaluate((screen) => screen.scrollWidth > screen.clientWidth)) {
+    problems.push('runner results overflowed the 320 px viewport');
+  }
+  if (errors.length) problems.push(`packaged small-phone page errors: ${errors.join(', ')}`);
+  await page.close();
+}
 
 async function main() {
   const server = await serve(join(ROOT, 'dist'), 0);
@@ -1077,8 +1394,8 @@ async function main() {
       };
     });
 
-    // Start again: none of it is inherited.
-    await resources.evaluate(() => window.__sky.game.start());
+    // Replay through the button so the click waits for pending wallet banking.
+    await resources.getByRole('button', { name: 'Fly again', exact: true }).click();
     await resources.waitForTimeout(400);
     const restarted = await resources.evaluate(() => {
       const game = window.__sky.game;
@@ -1869,6 +2186,18 @@ async function main() {
     if (await connect.evaluate(() => window.requests.filter(({ type }) => type === 'startng:score').length) !== 1) {
       problems.push('an account change or guest flight submitted a ranked score');
     }
+    // Signing in still shows the pilot card. A runner result has a separate local record.
+    await stage10.click('.results [data-action="menu"]');
+    await connect.evaluate(() => { window.account = 42; });
+    await stage10.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await stage10.waitForFunction(() => document.querySelector('[data-pilot-account]')?.textContent === '@testpilot'
+      && !document.querySelector('.menu [data-action="sign-in"]')?.matches(':not([hidden])'));
+    await stage10.click('.menu [data-action="course"]');
+    await stage10.locator('.results [data-action="share"]').waitFor();
+    if (!(await stage10.locator('.results-ranking').textContent()).includes('Runner results are local')
+      || await connect.evaluate(() => window.requests.filter(({ type }) => type === 'startng:score').length) !== 1) {
+      problems.push('signed-in runner results mixed with the start.ng free-flight leaderboard');
+    }
     if (platformErrors.length) problems.push(`start.ng page errors: ${platformErrors.join(', ')}`);
     console.log('   profile shown, ranked result saved once, guests and changed accounts stayed local');
     await stage10.close();
@@ -1973,6 +2302,21 @@ async function main() {
       + ` · touch flight: ${victory.shotsHit} hits, ${victory.kills} kill`,
     );
     await firing.close();
+
+    console.log('\n19. Can players steer, fire and see the whole jet in runner practice?');
+    await checkRunnerPractice(browser, base, problems);
+
+    console.log('\n20. Do the runner coin trail and hazards work in an actual run?');
+    await checkRunnerCourse(browser, base, problems);
+
+    console.log('\n21. Do runner warnings, cannon kills and missiles work on the course?');
+    await checkRunnerCombat(browser, base, problems);
+
+    console.log('\n22. Is the runner pace, milestone supply and boss fight playable?');
+    await checkRunnerProgression(browser, base, problems);
+
+    console.log('\n23. Can a 320 px phone play and share the packaged runner from a nested path?');
+    await checkRunnerSmallScreen(browser, base, problems);
 
     console.log(`\n${problems.length === 0 ? 'ALL CHECKS PASSED' : `${problems.length} PROBLEM(S):`}`);
     for (const problem of problems) console.log(`   - ${problem}`);

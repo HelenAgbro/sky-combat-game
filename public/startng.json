@@ -18,11 +18,18 @@
       }
     ]
   },
-  "description": "Fly a fighter through five scenery zones, refuel mid-flight and see how far you can go. Bank coins to unlock aircraft and cannons.",
+  "description": "Fly a fighter through an endless three-lane course. Follow coin trails, dodge cliffs and missiles, and take on the Storm Carrier. Bank coins to unlock aircraft and cannons. The start.ng leaderboard tracks free-flight runs.",
+  "categories": ["endless-runners", "3d-games", "five-minute-fun"],
   "controls": [
-    "W/S or up/down arrows to climb and dive.",
-    "A/D or left/right arrows to bank and turn. Q/E for fine aiming.",
-    "Space to fire, Shift to boost, P or Escape to pause.",
-    "On a phone, use the stick and the Fire, Boost and Pause buttons."
+    "A/D or left/right arrows switch lanes. W/S or up/down arrows change height.",
+    "Hold Space to fire the cannon. Press M to launch a missile.",
+    "On a phone, swipe to steer and use the Fire and Missile buttons.",
+    "Press P or Escape to pause, or tap Pause on a phone."
+  ],
+  "howToPlay": [
+    "Choose Start runner course. The jet flies forward automatically.",
+    "Follow the gold coin trails through the open lanes.",
+    "Shoot red-marked aircraft and leave a threatened lane when its markings turn red.",
+    "Survive to reach distance bonuses and the Storm Carrier. Finish the run to bank your coins."
   ]
 }

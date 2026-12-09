@@ -17,14 +17,16 @@
  *    and nothing after that can fire a second game over.
  */
 import { Group, Vector3 } from 'three';
-import { BOUNDS, COMBAT, RUN } from '../game/config.js';
+import { RUNNER } from '../aircraft/RunnerController.js';
+import { BOUNDS, COMBAT, FLIGHT, RUN } from '../game/config.js';
 import { clamp, createSeededRandom } from '../game/math.js';
-import { Enemies } from './Enemies.js';
+import { Enemies, RUNNER_BOSS } from './Enemies.js';
 import { Impacts } from './Impacts.js';
 import { Obstacles } from './Obstacles.js';
 import { Projectiles } from './Projectiles.js';
 import { sweptSphereHit, spheresOverlap } from './collisions.js';
 import { difficultyAt } from './difficulty.js';
+import { BOSS_KILL_COINS, BOSS_KILL_SCORE, BOSS_VOLLEYS, runnerEncounter, RUNNER_ATTACKS, RUNNER_KILL_COINS } from './runnerWaves.js';
 
 /** The player's hit volume, in metres. A little smaller than the aircraft looks. */
 const PLAYER_RADIUS = 5;
@@ -41,7 +43,20 @@ const _point = new Vector3();
 const _spread = new Vector3();
 const _velocity = new Vector3();
 const _targetOffset = new Vector3();
+const _previousOffset = new Vector3();
+const _currentOffset = new Vector3();
+const _zero = new Vector3();
 const NOSE = new Vector3(0, 0, -1);
+const INCOMING = new Vector3(0, 0, 1);
+
+function movingHit(shot, previous, current, radius) {
+  return sweptSphereHit(
+    _previousOffset.subVectors(shot.previous, previous),
+    _currentOffset.subVectors(shot.position, current),
+    _zero,
+    radius,
+  );
+}
 
 /** Lead a moving arcade target by the time it takes the pooled projectile to meet it. */
 export function aimDirection(origin, target, velocity, speed, out) {
@@ -59,6 +74,14 @@ export class Combat {
   #enemies;
   #obstacles;
   #playerShots;
+  #runnerMissiles;
+  #enemyMissiles;
+  #encounterSegment = 0;
+  #nextEncounter = runnerEncounter(0);
+  #bossEncounters = 0;
+  #bossesDefeated = 0;
+  #enemyMissilesFired = 0;
+  #lastDamageSource = null;
   #enemyShots;
   #impacts;
   #config;
@@ -70,6 +93,7 @@ export class Combat {
   #underFire = 0;
   #enemyShotsFired = 0;
   #lastKill = null;
+  #lastKillCoins = 0;
   #cooldown = 0;
   #grace = 0;
   #ended = false;
@@ -163,14 +187,23 @@ export class Combat {
     this.#enemies.releaseAll();
     this.#obstacles.releaseAll();
     this.#playerShots.releaseAll();
+    this.#runnerMissiles?.releaseAll();
     this.#enemyShots.releaseAll();
+    this.#enemyMissiles?.releaseAll();
     this.#impacts.releaseAll();
 
     this.#spawnTimer = this.#config.enemies.firstSpawn;
     this.#opening = true;
     this.#underFire = 0;
     this.#enemyShotsFired = 0;
+    this.#enemyMissilesFired = 0;
+    this.#lastDamageSource = null;
+    this.#encounterSegment = 0;
+    this.#nextEncounter = runnerEncounter(0);
+    this.#bossEncounters = 0;
+    this.#bossesDefeated = 0;
     this.#lastKill = null;
+    this.#lastKillCoins = 0;
     this.#cooldown = 0;
     this.#grace = 0;
     this.#ended = false;
@@ -266,16 +299,193 @@ export class Combat {
     this.#resolvePlayerHits(player);
   }
 
-  /** Face the impact flashes at the camera. Per frame, not per simulation step. */
+  /** Update the rendered projectiles and camera-facing impact flashes. */
   updateVisuals(dt, camera) {
+    this.#playerShots.updateVisuals();
+    this.#enemyShots.updateVisuals();
+    this.#runnerMissiles?.updateVisuals();
+    this.#enemyMissiles?.updateVisuals();
     this.#impacts.update(dt, camera);
+  }
+
+  prepareCourse() {
+    this.#enemies.prepareCourse();
+    if (this.#enemyMissiles) return;
+    this.#enemyMissiles = new Projectiles({
+      capacity: 5, colour: '#ff8d45', radius: 1.35, length: 23, name: 'enemy-missiles',
+    });
+    this.#group.add(this.#enemyMissiles.mesh);
+  }
+
+  /** Step the weapons shared by practice and the live course. */
+  updateRunner(dt, player, missile, combatActive) {
+    this.#grace = Math.max(0, this.#grace - dt);
+    this.#underFire = Math.max(0, this.#underFire - dt);
+    if (combatActive) {
+      this.#spawnCourseWave(player);
+      this.#enemies.updateCourse(dt, player);
+    }
+    this.#firePlayerGun(dt, player, NOSE);
+    const launched = missile && this.#launchCourseMissile(dt, player);
+    this.#runnerMissiles?.update(dt);
+    this.#playerShots.update(dt);
+    if (combatActive) {
+      this.#resolvePlayerShots(this.#playerShots, true);
+      if (this.#runnerMissiles) this.#resolvePlayerShots(this.#runnerMissiles, true);
+      this.#fireCourseAttacks(player);
+      this.#enemyShots.update(dt);
+      this.#enemyMissiles.update(dt);
+      this.#resolveCourseAttacks(player, this.#enemyShots, 'gunfire', 5.5);
+      if (!this.#ended) this.#resolveCourseAttacks(player, this.#enemyMissiles, 'missile', 6.5);
+    }
+    return launched;
+  }
+
+  #spawnCourseWave(player) {
+    if (player.distance < this.#nextEncounter.distance) return;
+    const { role, side, attack, count, range, speed } = this.#nextEncounter;
+    if (role === 'boss') {
+      if (this.#enemies.spawnBoss(player, this.#bossEncounters)) this.#bossEncounters += 1;
+    } else {
+      const opening = this.#encounterSegment === 0;
+      const lane = opening ? 1 : player.lane;
+      const height = opening ? 0 : player.heightBand;
+      this.#enemies.spawnCourse(player, { role, lane, height, side, attack, range, speed });
+      const wingLanes = [0, -side, side].filter((candidate) => candidate !== lane);
+      for (let wing = 0; wing < count - 1; wing += 1) {
+        const wingRole = wing === 1 && role === 'fighter' ? 'drone' : 'fighter';
+        this.#enemies.spawnCourse(player, {
+          role: wingRole, lane: wingLanes[wing], height, side: -side,
+          attack: null, range: 254 + wing * 4, speed: 36,
+        });
+      }
+    }
+    do {
+      this.#encounterSegment += 1;
+      this.#nextEncounter = runnerEncounter(this.#encounterSegment);
+    } while (!this.#nextEncounter);
+  }
+
+  #launchCourseMissile(dt, player) {
+    if (!this.#runnerMissiles) {
+      this.#runnerMissiles = new Projectiles({
+        capacity: 3, colour: '#86deff', name: 'runner-missiles', radius: 0.68, length: 15,
+      });
+      this.#group.add(this.#runnerMissiles.mesh);
+    }
+    _origin.copy(player.position).addScaledVector(NOSE, MUZZLE_FORWARD);
+    const speed = player.speed + 330;
+    const target = this.aimCourseTarget(player.position, true);
+    if (target) {
+      _velocity.subVectors(target.position, target.previousPosition).multiplyScalar(1 / dt);
+      aimDirection(_origin, target.position, _velocity, speed, _direction);
+    } else _direction.copy(NOSE);
+    const shot = this.#runnerMissiles.fire(_origin, _direction, speed, 1.6);
+    if (!shot) return false;
+    shot.damageScale = 4;
+    this.#shotsFired += 1;
+    this.#emit('fire', true);
+    this.#impacts.spawn(_origin, { size: 5, colour: '#cdf4ff', life: 0.15, growth: 1.6 });
+    return true;
+  }
+
+  #fireCourseAttacks(player) {
+    for (const enemy of this.#enemies.active) {
+      if (enemy.type === RUNNER_BOSS) {
+        const volley = BOSS_VOLLEYS[enemy.courseRounds];
+        if (!volley || enemy.age < volley.warningAt) continue;
+        enemy.courseLockedHeight ??= player.heightBand;
+        if (enemy.age < volley.fireAt) continue;
+        const attack = volley.kind === 'cannon' ? RUNNER_ATTACKS.burst : RUNNER_ATTACKS.missile;
+        for (const lane of volley.lanes) this.#launchCourseAttack(enemy, volley.kind, attack, lane, enemy.courseLockedHeight);
+        enemy.courseRounds += 1;
+        enemy.courseLockedHeight = null;
+        continue;
+      }
+      const kind = enemy.courseAttack;
+      if (!kind) continue;
+      const attack = RUNNER_ATTACKS[kind];
+      if (enemy.courseRounds >= attack.count || enemy.age < attack.fireAt + enemy.courseRounds * attack.interval) continue;
+      enemy.courseRounds += 1;
+      this.#launchCourseAttack(enemy, kind, attack, enemy.courseLane, enemy.courseHeight);
+    }
+  }
+
+  #launchCourseAttack(enemy, kind, attack, lane, height) {
+    _origin.set(lane * RUNNER.laneSpacing, FLIGHT.startAltitude + height * RUNNER.heightSpacing, enemy.position.z + MUZZLE_FORWARD);
+    const pool = kind === 'missile' ? this.#enemyMissiles : this.#enemyShots;
+    const shot = pool.fire(_origin, INCOMING, attack.speed, 1.3);
+    if (!shot) return;
+    shot.courseLane = lane;
+    shot.courseHeight = height;
+    shot.courseDamage = attack.damage;
+    this.#enemyShotsFired += 1;
+    if (kind === 'missile') this.#enemyMissilesFired += 1;
+    if (this.#underFire <= 0) this.#emit('underFire');
+    this.#underFire = 0.55;
+    this.#impacts.spawn(_origin, { size: 5.8, colour: kind === 'missile' ? '#ff965f' : '#ff5076', life: 0.14, growth: 0.9 });
+  }
+
+  #resolveCourseAttacks(player, projectiles, source, radius) {
+    for (let i = projectiles.active.length - 1; i >= 0; i -= 1) {
+      const shot = projectiles.active[i];
+      const result = movingHit(shot, player.previousPosition, player.position, radius);
+      if (result.hit) {
+        _point.lerpVectors(shot.previous, shot.position, result.t);
+        projectiles.release(shot);
+        this.#hurt(shot.courseDamage, source, _point);
+        if (this.#ended) return;
+      } else if (shot.position.z > player.position.z + 20) projectiles.release(shot);
+    }
+  }
+
+  courseThreat(playerPosition) {
+    for (const kind of ['missile', 'cannon']) {
+      const projectiles = kind === 'missile' ? this.#enemyMissiles : this.#enemyShots;
+      let lanes = 0;
+      let height = 0;
+      for (const shot of projectiles?.active ?? []) {
+        if (shot.position.z > playerPosition.z) continue;
+        lanes |= 1 << (shot.courseLane + 1);
+        height = shot.courseHeight;
+      }
+      if (lanes) return { kind, lanes, height, incoming: true };
+    }
+    for (const enemy of this.#enemies.active) {
+      if (enemy.type === RUNNER_BOSS) {
+        const volley = BOSS_VOLLEYS[enemy.courseRounds];
+        if (volley && enemy.courseLockedHeight !== null) {
+          const lanes = volley.lanes.reduce((mask, lane) => mask | (1 << (lane + 1)), 0);
+          return { kind: volley.kind, lanes, height: enemy.courseLockedHeight, incoming: false };
+        }
+      }
+      const kind = enemy.courseAttack;
+      if (kind && enemy.age >= RUNNER_ATTACKS[kind].warningAt && enemy.courseRounds === 0) {
+        return { kind: kind === 'missile' ? 'missile' : 'cannon', lanes: 1 << (enemy.courseLane + 1), height: enemy.courseHeight, incoming: false };
+      }
+    }
+    return null;
+  }
+
+  hitCourseHazard(kind, position) {
+    const damage = kind === 'storm' ? 24 : this.#config.obstacles.damage;
+    this.#hurt(damage, kind, position);
+  }
+
+  shiftCourse(offset) {
+    this.#playerShots.shiftCourse(offset);
+    this.#runnerMissiles?.shiftCourse(offset);
+    this.#enemyShots.shiftCourse(offset);
+    this.#enemyMissiles?.shiftCourse(offset);
+    this.#enemies.shiftCourse(offset);
+    this.#impacts.shiftCourse(offset);
   }
 
   /**
    * The gun. Held down it fires at its own cadence, so the trigger is one control rather
    * than a stream of button events.
    */
-  #firePlayerGun(dt, player) {
+  #firePlayerGun(dt, player, courseDirection = null) {
     this.#cooldown -= dt;
     if (!player.input?.fire || this.#cooldown > 0) return;
 
@@ -283,9 +493,9 @@ export class Combat {
     this.#cooldown = gun.cooldown * (this.#weapon?.cooldownScale ?? 1);
     this.#shotsFired += 1;
 
-    const forward = player.forward;
+    const forward = courseDirection ?? player.forward;
     _origin.copy(player.position).addScaledVector(forward, MUZZLE_FORWARD);
-    const target = this.aimTarget(player.position, forward);
+    const target = courseDirection ? this.aimCourseTarget(player.position) : this.aimTarget(player.position, forward);
     const speed = gun.speed + player.speed;
     if (target) {
       _velocity.subVectors(target.position, target.previousPosition).multiplyScalar(1 / dt);
@@ -334,6 +544,22 @@ export class Combat {
       }
     }
     return target;
+  }
+
+  /** The cannon assists in the current lane. Missiles can also engage an adjacent target. */
+  aimCourseTarget(position, missile = false) {
+    let closest = null;
+    let distance = 340;
+    for (const enemy of this.#enemies.active) {
+      const ahead = position.z - enemy.position.z;
+      if (ahead < 14 || ahead >= distance) continue;
+      const boss = enemy.type === RUNNER_BOSS;
+      if (Math.abs(position.x - enemy.position.x) > (boss ? 31 : missile ? 28 : 10.4)) continue;
+      if (Math.abs(position.y - enemy.position.y) > (boss ? 21 : missile ? 17 : 8.3)) continue;
+      closest = enemy;
+      distance = ahead;
+    }
+    return closest;
   }
 
   /** Hostiles fire visible bursts when their nose is roughly pointed at the player. */
@@ -387,20 +613,22 @@ export class Combat {
    * position: at 640 m/s a shot covers more than ten metres per step, and a point test
    * against a nine-metre aircraft would miss most of the shots that should have landed.
    */
-  #resolvePlayerShots() {
-    const shots = this.#playerShots.active;
+  #resolvePlayerShots(projectiles = this.#playerShots, relative = false) {
+    const shots = projectiles.active;
 
     for (let i = shots.length - 1; i >= 0; i -= 1) {
       const shot = shots[i];
       let hitEnemy = null;
-      let hitT = 0;
+      let hitT = Infinity;
 
       for (const enemy of this.#enemies.active) {
-        const result = sweptSphereHit(shot.previous, shot.position, enemy.position, enemy.radius);
-        if (result.hit) {
+        const result = relative
+          ? movingHit(shot, enemy.previousPosition, enemy.position, enemy.radius)
+          : sweptSphereHit(shot.previous, shot.position, enemy.position, enemy.radius);
+        if (result.hit && result.t < hitT) {
           hitEnemy = enemy;
           hitT = result.t;
-          break;
+          if (!relative) break;
         }
       }
 
@@ -411,7 +639,7 @@ export class Combat {
       const from = shot.previous;
       const to = shot.position;
       const damage = this.#config.gun.damage * (shot.damageScale ?? 1);
-      this.#playerShots.release(shot);
+      projectiles.release(shot);
       _point.lerpVectors(from, to, hitT);
       this.#hitEnemy(hitEnemy, damage, _point);
     }
@@ -479,7 +707,10 @@ export class Combat {
 
     this.#kills += 1;
     this.#lastKill = enemy.type.name;
-    this.#score += this.#config.enemies.scorePerKill;
+    const boss = enemy.type === RUNNER_BOSS;
+    this.#lastKillCoins = boss ? BOSS_KILL_COINS : RUNNER_KILL_COINS;
+    this.#score += boss ? BOSS_KILL_SCORE : this.#config.enemies.scorePerKill;
+    if (boss) this.#bossesDefeated += 1;
     const position = enemy.position;
     this.#enemies.release(enemy);
 
@@ -495,7 +726,7 @@ export class Combat {
       life: 0.26,
       growth: 1.8,
     });
-    this.#emit('kill', { enemy, point, position, kills: this.#kills, score: this.#score });
+    this.#emit('kill', { enemy, point, position, kills: this.#kills, score: this.#score, coins: this.#lastKillCoins, boss });
   }
 
   /** A collision: the enemy comes apart, but nobody is credited with it. */
@@ -524,6 +755,7 @@ export class Combat {
 
     this.#grace = this.#config.hull.grace;
     this.#hull = Math.max(0, this.#hull - amount);
+    this.#lastDamageSource = source;
     this.#impacts.spawn(point ?? _point, { size: 5, colour: '#ff8a5a', life: 0.3, growth: 1.8 });
     this.#emit('damage', { amount, hull: this.#hull, source });
 
@@ -534,6 +766,7 @@ export class Combat {
 
   /** Everything the HUD and the results screen read. */
   telemetry() {
+    const boss = this.#enemies.active.find((enemy) => enemy.type === RUNNER_BOSS);
     return {
       /** How far up the difficulty ramp the run is, 0–1. */
       difficulty: this.#level,
@@ -549,10 +782,15 @@ export class Combat {
       obstacles: this.#obstacles.activeCount,
       obstacleCapacity: this.#obstacles.capacity,
       playerShots: this.#playerShots.activeCount,
-      enemyShots: this.#enemyShots.activeCount,
+      enemyShots: this.#enemyShots.activeCount + (this.#enemyMissiles?.activeCount ?? 0),
       enemyShotsFired: this.#enemyShotsFired,
+      enemyMissilesFired: this.#enemyMissilesFired,
+      lastDamageSource: this.#lastDamageSource,
       underFire: this.#underFire > 0,
       lastKill: this.#lastKill,
+      lastKillCoins: this.#lastKillCoins,
+      bossesDefeated: this.#bossesDefeated,
+      courseBoss: boss ? { name: RUNNER_BOSS.name, hull: boss.integrity, maxHull: boss.maxIntegrity } : null,
       impacts: this.#impacts.activeCount,
       ended: this.#ended,
       specialAmmo: this.#specialAmmo,
@@ -579,7 +817,9 @@ export class Combat {
     this.#enemies.dispose();
     this.#obstacles.dispose();
     this.#playerShots.dispose();
+    this.#runnerMissiles?.dispose();
     this.#enemyShots.dispose();
+    this.#enemyMissiles?.dispose();
     this.#impacts.dispose();
     this.#listeners.clear();
     this.#group.clear();

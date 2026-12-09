@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { AircraftController } from '../src/aircraft/AircraftController.js';
+import { RUNNER, RunnerController } from '../src/aircraft/RunnerController.js';
 import { BOUNDS, RENDER } from '../src/game/config.js';
 import { damp, headingError, radialDistance } from '../src/game/math.js';
 import {
@@ -241,4 +242,23 @@ test('pitch follows up and down even during a full bank', () => {
   assert.ok(aircraft.forward.y < -0.35);
   fly(aircraft, 0.5, readControls([]));
   assert.ok(Math.abs(aircraft.forward.y) < 0.02);
+});
+
+test('runner moves on the first step and reverses immediately without changing forward speed', () => {
+  const runner = new RunnerController();
+  const startingHeight = runner.altitude;
+  runner.move('lane', 1);
+  runner.move('height', 1);
+  runner.step(STEP);
+  assert.ok(runner.position.x > 4);
+  assert.ok(runner.altitude > startingHeight);
+
+  runner.move('lane', -1);
+  runner.move('height', -1);
+  runner.setInput({ throttle: 0, boost: true, yaw: 1 });
+  runner.step(STEP);
+  assert.ok(runner.position.x < runner.previousPosition.x);
+  assert.ok(runner.altitude < runner.previousPosition.y);
+  assert.equal(runner.position.z, -2 * RUNNER.speed * STEP);
+  assert.equal(runner.fuel, 1);
 });

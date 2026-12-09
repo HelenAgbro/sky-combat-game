@@ -78,6 +78,10 @@ export class Impacts {
     return this.#pool.activeCount;
   }
 
+  shiftCourse(offset) {
+    for (const impact of this.#pool.active) impact.position.z += offset;
+  }
+
   /**
    * Flash at a point.
    *
@@ -104,24 +108,18 @@ export class Impacts {
    * @param {import('three').Camera|null} camera
    */
   update(dt, camera) {
-    const items = this.#pool.items;
-
-    for (let i = 0; i < items.length; i += 1) {
-      const impact = items[i];
-      if (!impact.active) continue;
+    const active = this.#pool.active;
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      const impact = active[i];
       impact.age += dt;
       if (impact.age >= impact.life) this.#pool.release(impact);
     }
 
-    for (let i = 0; i < items.length; i += 1) {
-      const impact = items[i];
-      if (!impact.active) {
-        this.#dummy.scale.set(0, 0, 0);
-        this.#dummy.updateMatrix();
-        this.#mesh.setMatrixAt(i, this.#dummy.matrix);
-        continue;
-      }
+    this.#mesh.count = active.length;
+    if (!active.length) return;
 
+    for (let i = 0; i < active.length; i += 1) {
+      const impact = active[i];
       const t = impact.age / impact.life;
       const size = impact.size * (1 + impact.growth * t);
       this.#dummy.position.copy(impact.position);

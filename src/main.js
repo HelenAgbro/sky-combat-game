@@ -93,7 +93,7 @@ function applyScreens(state) {
 
   if (finished) {
     results?.show(game.telemetry());
-    results?.setRanking(rankedResult?.message ?? '');
+      results?.setRanking(game.runnerMode === 'course' ? 'Runner results are local' : rankedResult?.message ?? '');
   } else {
     results?.hide();
   }
@@ -105,7 +105,7 @@ function applyScreens(state) {
   else pilotCard?.mount(null);
 
   // Keep the touch pause button available without flight controls covering the dialog.
-  if (flying || paused) touch?.show(paused);
+  if (flying || paused) touch?.show(paused, Boolean(game.runnerMode));
   else touch?.hide();
 }
 
@@ -114,6 +114,11 @@ function startFlight() {
   audio.unlock();
   if (game.state.is(STATES.PAUSED)) game.resume();
   else game.start();
+}
+
+function startRunner(runnerMode) {
+  audio.unlock();
+  game.start({ runnerMode });
 }
 
 function applySoundPreference() {
@@ -173,6 +178,7 @@ function createTouchControls() {
   touch = new TouchControls(ui, {
     onChange: (state) => input.setTouchState(state),
     onPause: () => game?.togglePause(),
+    onRunner: (command, direction) => game?.runnerCommand(command, direction),
   });
   touch.attach();
   ui.classList.add('has-touch-controls');
@@ -213,6 +219,8 @@ async function boot() {
 
     menu = new MainMenu(ui, {
       onStart: startFlight, onPanel: openPanel, onPerf: () => perf.toggle(), onSound: toggleSound,
+      onCourse: () => startRunner('course'),
+      onPractice: () => startRunner('practice'),
     });
     loadout = new LoadoutScreen(ui, game.profile, {
       onBack: closePanel,
@@ -227,12 +235,12 @@ async function boot() {
       onRestart: () => {
         audio.unlock();
         game.resume();
-        game.start();
+        game.start({ runnerMode: game.runnerMode });
       },
       onMenu: () => game.toMenu(),
     });
     results = new ResultsScreen(ui, {
-      onRestart: startFlight,
+      onRestart: () => game.runnerMode ? startRunner(game.runnerMode) : startFlight(),
       onPanel: openPanel,
       onMenu: () => game.toMenu(),
     });
@@ -249,7 +257,7 @@ async function boot() {
 
     applySoundPreference();
     document.addEventListener('visibilitychange', syncAudioVisibility);
-    menu.setBest(game.telemetry().bestDistance);
+    menu.setBest(game.bestDistance, game.telemetry().runnerBestDistance);
 
     game.on('frame', (telemetry) => {
       perf.update(telemetry);
@@ -277,13 +285,13 @@ async function boot() {
     game.on('refuelled', () => audio.cue('fuel'));
     game.on('powerup', () => audio.cue('powerup'));
     game.on('flightStarted', () => {
-      pilotAtStart = platform.player?.user?.id ?? null;
+      pilotAtStart = game.runnerMode ? null : platform.player?.user?.id ?? null;
       rankedResult = null;
     });
     game.on('destroyed', (telemetry) => {
-      saveRanking(telemetry);
+      if (!telemetry.runnerCourse) saveRanking(telemetry);
       audio.cue('results');
-      menu.setBest(telemetry.bestDistance);
+      menu.setBest(game.bestDistance, telemetry.runnerBestDistance);
     });
 
     game.on('wallet', () => applyScreens(game.state.current));

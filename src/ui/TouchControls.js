@@ -52,6 +52,9 @@ export class TouchControls {
   #buttons = new Map();
   #onChange;
   #onPause;
+  #onRunner;
+  #runner = false;
+  #swiped = false;
 
   /** Pointer currently steering, and where the stick was placed. */
   #stickPointer = null;
@@ -60,9 +63,10 @@ export class TouchControls {
   #fire = false;
   #boost = false;
 
-  constructor(root, { onChange, onPause } = {}) {
+  constructor(root, { onChange, onPause, onRunner } = {}) {
     this.#onChange = onChange;
     this.#onPause = onPause;
+    this.#onRunner = onRunner;
 
     this.#element = document.createElement('div');
     this.#element.className = 'touch';
@@ -74,6 +78,7 @@ export class TouchControls {
       </div>
       <div class="touch-actions">
         <button class="touch-btn touch-boost" type="button" data-role="boost">Boost</button>
+        <button class="touch-btn touch-missile" type="button" data-role="missile">Missile</button>
         <button class="touch-btn touch-fire" type="button" data-role="fire">Fire</button>
       </div>
       <button class="touch-pause" type="button" data-role="pause" aria-label="Pause">❚❚</button>
@@ -84,7 +89,7 @@ export class TouchControls {
     this.#knob = this.#element.querySelector('[data-role="knob"]');
     this.#pauseButton = this.#element.querySelector('[data-role="pause"]');
 
-    for (const role of ['boost', 'fire']) {
+    for (const role of ['boost', 'missile', 'fire']) {
       this.#buttons.set(role, this.#element.querySelector(`[data-role="${role}"]`));
     }
 
@@ -105,7 +110,10 @@ export class TouchControls {
     };
   }
 
-  show(paused = false) {
+  show(paused = false, runner = false) {
+    if (runner !== this.#runner) this.#clearFlightInput();
+    this.#runner = runner;
+    this.#element.classList.toggle('is-runner', runner);
     this.#element.classList.add('is-visible');
     this.#element.classList.toggle('is-paused', paused);
     this.#pauseButton.setAttribute('aria-label', paused ? 'Resume flight' : 'Pause flight');
@@ -129,12 +137,17 @@ export class TouchControls {
     this.#zone.addEventListener('pointermove', this.#onStickMove);
     this.#zone.addEventListener('pointerup', this.#onStickUp);
     this.#zone.addEventListener('pointercancel', this.#onStickUp);
+    this.#zone.addEventListener('lostpointercapture', this.#onStickUp);
     this.#zone.addEventListener('contextmenu', preventDefault);
 
     for (const [role, button] of this.#buttons) {
       button.addEventListener('pointerdown', (event) => this.#pressButton(role, event));
       button.addEventListener('pointerup', (event) => this.#releaseButton(role, event));
       button.addEventListener('pointercancel', (event) => this.#releaseButton(role, event));
+      button.addEventListener('lostpointercapture', (event) => this.#releaseButton(role, event));
+      button.addEventListener('click', (event) => {
+        if (this.#runner && event.detail === 0 && (role === 'fire' || role === 'missile')) this.#onRunner?.(role);
+      });
       button.addEventListener('contextmenu', preventDefault);
     }
 
@@ -153,7 +166,7 @@ export class TouchControls {
   #emit() {
     // Idle touch controls leave the keyboard available on hybrid devices.
     const state = {};
-    if (this.#stickPointer !== null) {
+    if (!this.#runner && this.#stickPointer !== null) {
       state.pitch = this.#axes.pitch;
       state.roll = this.#axes.roll;
     }
@@ -176,6 +189,7 @@ export class TouchControls {
     if (this.#stickPointer !== null) return; // one finger steers
 
     this.#stickPointer = event.pointerId;
+    this.#swiped = false;
     this.#origin = { x: event.clientX, y: event.clientY };
     this.#base.style.left = `${event.clientX}px`;
     this.#base.style.top = `${event.clientY}px`;
@@ -190,6 +204,14 @@ export class TouchControls {
 
     const dx = event.clientX - this.#origin.x;
     const dy = event.clientY - this.#origin.y;
+
+    if (this.#runner) {
+      if (this.#swiped || Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+      this.#swiped = true;
+      if (Math.abs(dx) >= Math.abs(dy)) this.#onRunner?.('lane', Math.sign(dx));
+      else this.#onRunner?.('height', -Math.sign(dy));
+      return;
+    }
 
     // Drag up to climb, right to turn right. The dead zone stops a resting thumb
     // steering, and travel is capped at full deflection.
@@ -215,6 +237,7 @@ export class TouchControls {
     // Capture so a finger sliding off the button still reports its release.
     capturePointer(event.currentTarget, event.pointerId);
     this.#buttons.get(role)?.classList.add('is-pressed');
+    if (this.#runner && (role === 'fire' || role === 'missile')) this.#onRunner?.(role);
     this.#setFlag(role, true);
   }
 

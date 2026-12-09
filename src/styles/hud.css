@@ -600,6 +600,18 @@
   border-color: #ff808a;
 }
 
+.hud.has-course-lock .hud-reticle:not(.is-confirmed) {
+  visibility: hidden;
+}
+
+.hud.has-course-lock .hud-hostile:not(.is-edge)::before {
+  border-width: 3px;
+}
+
+.hud-distance b {
+  white-space: nowrap;
+}
+
 .hud-reticle.is-confirmed {
   border: 3px solid #fff1ac;
   box-shadow: 0 0 8px #c67b2a;
@@ -639,4 +651,93 @@
     max-width: 40%;
     font-size: 11px;
   }
+}
+
+/* Runner practice uses the same HUD and weapon controls with swipe steering. */
+.hud :is(.hud-runner-item, .hud-runner-hint, .hud-runner-swipe),
+.hud.is-runner :is(.hud-kills, .hud-fuel, .hud-powers),
+.hud.is-course .hud-speed,
+.hud.is-runner:not(.is-course) :is(.hud-coins, .hud-hull),
+.hud.is-runner .hud-hint:not(.hud-runner-hint, .hud-runner-swipe),
+.has-touch-controls .hud.is-runner .hud-runner-hint,
+.touch .touch-missile,
+.touch.is-runner :is(.touch-base, .touch-boost) {
+  display: none;
+}
+
+.hud.is-runner .hud-runner-item,
+.touch.is-runner .touch-missile {
+  display: grid;
+}
+
+.hud.is-runner .hud-runner-hint,
+.has-touch-controls .hud.is-runner .hud-runner-swipe {
+  display: block;
+  color: #dceaf5;
+  opacity: 1;
+  text-shadow: 0 1px 4px #09121d;
+}
+
+.touch.is-runner .touch-zone {
+  width: 100%;
+}
+
+.touch-missile {
+  width: 78px;
+  height: 78px;
+  font-size: 11px;
+}
+
+@media (max-width: 620px), (max-height: 440px) {
+  .has-touch-controls .hud.is-runner .hud-runner-swipe {
+    left: max(16px, env(safe-area-inset-left));
+    bottom: max(24px, env(safe-area-inset-bottom));
+    width: min(140px, 41%);
+    text-align: left;
+    transform: none;
+  }
+
+  .touch.is-runner .touch-actions { gap: 10px; }
+  .touch.is-runner .touch-fire { width: 76px; height: 76px; }
+  .touch.is-runner .touch-missile { width: 62px; height: 62px; }
+}
+
+.hud-boss,
+.hud-milestone {
+  justify-self: start;
+  border: 1px solid rgba(201, 224, 245, 0.32);
+  border-radius: 8px;
+  background: #161d2a;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.hud-boss:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffb2a0;
+}
+
+.hud-boss progress {
+  width: clamp(70px, 22vw, 160px);
+  height: 7px;
+  border: 0;
+  border-radius: 100px;
+  background: #3b2730;
+  accent-color: #ff8066;
+}
+
+.hud-boss progress::-webkit-progress-bar { border-radius: 100px; background: #3b2730; }
+.hud-boss progress::-webkit-progress-value { border-radius: 100px; background: #ff8066; }
+.hud-boss progress::-moz-progress-bar { border-radius: 100px; background: #ff8066; }
+.hud-milestone { color: var(--accent); }
+
+@media (max-width: 430px), (max-height: 490px) {
+  .hud.is-course .hud-strip [data-field="zone"] { display: none; }
+  .hud.is-course .hud-tower { gap: 5px; }
+  .hud.is-course .hud-zone { padding: 5px 8px; }
+  .hud.is-course .hud-boss,
+  .hud.is-course .hud-milestone { padding: 4px 8px; }
 }

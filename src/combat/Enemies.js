@@ -10,8 +10,11 @@
  * are far enough behind the player that nothing about them can be seen.
  */
 import {
+  BoxGeometry,
   Color,
   Group,
+  Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Vector2,
@@ -21,10 +24,13 @@ import { mergeStaticParts } from '../assets/mergeStaticParts.js';
 import { buildFighter } from '../assets/models/Fighter.js';
 import { createPaintTextureSet } from '../assets/textures.js';
 import { ENEMIES } from '../data/enemies.js';
-import { BOUNDS, COMBAT } from '../game/config.js';
+import { RUNNER } from '../aircraft/RunnerController.js';
+import { BOUNDS, COMBAT, FLIGHT } from '../game/config.js';
 import { clamp, createSeededRandom, radialDistance } from '../game/math.js';
 import { PATTERNS, bearingTo, orientationFrom, steerAngle } from './motion.js';
 import { Pool } from './Pool.js';
+import { ATTACK_DRONE, buildRunnerDrone } from './RunnerDrone.js';
+import { BOSS_DURATION } from './runnerWaves.js';
 import { chooseSpawnPoint } from './spawn.js';
 
 /** Enemies are seen at range, so their paint maps are half the size of the player's. */
@@ -38,6 +44,7 @@ const DESPAWN_AGE = 45;
 const _forward = new Vector3();
 const _target = { heading: 0, climb: 0, speed: 1 };
 const _bearing = { heading: 0, range: 0, climb: 0 };
+export const RUNNER_BOSS = Object.freeze({ id: 'runner-boss', name: 'Storm Carrier' });
 
 export class Enemies {
   #group;
@@ -47,6 +54,7 @@ export class Enemies {
   #random;
   #config;
   #ceiling = 0;
+  #bossModel;
   #context = { position: null, forward: null };
 
   constructor({ scene, preset, config = COMBAT.enemies, seed = 20261 }) {
@@ -89,6 +97,9 @@ export class Enemies {
       const type = ENEMIES[i % ENEMIES.length];
       enemy.type = type;
       enemy.model = this.#prototype(type).clone();
+      enemy.flightType = type;
+      enemy.flightModel = enemy.model;
+      enemy.runnerRole = i % ENEMIES.length === 1 ? 'drone' : 'fighter';
       enemy.model.name = `enemy:${type.id}`;
       enemy.model.scale.setScalar(1.45);
       enemy.model.visible = false;
@@ -126,6 +137,9 @@ export class Enemies {
     const enemy = this.#pool.acquire();
     if (!enemy) return null;
 
+    enemy.type = enemy.flightType;
+    enemy.model = enemy.flightModel;
+    enemy.radius = this.#config.radius;
     const approach = opening ? this.#config.opening : null;
     chooseSpawnPoint(this.#random, player, approach ?? this.#config, enemy.position);
     enemy.previousPosition.copy(enemy.position);
@@ -152,10 +166,129 @@ export class Enemies {
     return enemy;
   }
 
+  prepareCourse() {
+    if (this.#prototypes.has(ATTACK_DRONE.id)) return;
+    const { model, materials } = buildRunnerDrone();
+    this.#prototypes.set(ATTACK_DRONE.id, model);
+    this.#disposables.push(...materials);
+    const beaconGeometry = new BoxGeometry(3.8, 0.44, 0.65).translate(0, 0.66, -2.9);
+    const beaconMaterial = new MeshBasicMaterial({ color: '#ff4f73', toneMapped: false });
+    this.#disposables.push(beaconGeometry, beaconMaterial);
+    this.#bossModel = this.#prototype(ENEMIES[2]).clone();
+    this.#bossModel.name = 'enemy:storm-carrier';
+    this.#bossModel.scale.setScalar(3.8);
+    this.#bossModel.visible = false;
+    const engineGeometry = new BoxGeometry(1.3, 0.65, 0.9);
+    const engineMaterial = new MeshBasicMaterial({ color: '#ffa061', toneMapped: false });
+    this.#disposables.push(engineGeometry, engineMaterial);
+    for (const x of [-4.3, -2.1, 2.1, 4.3]) {
+      const engine = new Mesh(engineGeometry, engineMaterial);
+      engine.position.set(x, 0.18, 4.4);
+      this.#bossModel.add(engine);
+    }
+    this.#group.add(this.#bossModel);
+    for (const enemy of this.#pool.items) {
+      if (enemy.runnerRole !== 'drone') {
+        enemy.runnerBeacon = new Mesh(beaconGeometry, beaconMaterial);
+        enemy.runnerBeacon.visible = false;
+        enemy.flightModel.add(enemy.runnerBeacon);
+        continue;
+      }
+      const drone = model.clone();
+      drone.name = 'enemy:drone';
+      drone.scale.setScalar(1.55);
+      drone.visible = false;
+      enemy.droneModel = drone;
+      this.#group.add(drone);
+    }
+  }
+
+  spawnCourse(player, { role, lane, height, side, attack, range, speed }) {
+    if (this.#pool.activeCount >= this.#ceiling) return null;
+    const enemy = this.#pool.acquireMatching((slot) => slot.runnerRole === role);
+    if (!enemy) return null;
+    const drone = role === 'drone';
+    enemy.type = drone ? ATTACK_DRONE : enemy.flightType;
+    enemy.model = drone ? enemy.droneModel : enemy.flightModel;
+    enemy.radius = drone ? 7.1 : 7.8;
+    enemy.integrity = drone ? 68 : this.#config.integrity;
+    enemy.speed = speed;
+    enemy.age = 0;
+    enemy.courseLane = lane;
+    enemy.courseHeight = height;
+    enemy.courseSide = side;
+    enemy.breakSide = side || (lane < 0 ? -1 : 1);
+    enemy.courseAttack = attack;
+    enemy.courseRounds = 0;
+    const altitude = FLIGHT.startAltitude + height * RUNNER.heightSpacing + (side === 0 ? 4.5 : 0);
+    enemy.position.set(lane * RUNNER.laneSpacing + side * 64, altitude, player.position.z - range);
+    enemy.previousPosition.copy(enemy.position);
+    enemy.model.position.copy(enemy.position);
+    orientationFrom(Math.PI, 0, 0, enemy.model.quaternion);
+    if (enemy.runnerBeacon) enemy.runnerBeacon.visible = true;
+    enemy.model.visible = true;
+    return enemy;
+  }
+
+  spawnBoss(player, index) {
+    const enemy = this.#pool.acquireMatching((slot) => slot.runnerRole === 'fighter');
+    if (!enemy) return null;
+    enemy.type = RUNNER_BOSS;
+    enemy.model = this.#bossModel;
+    enemy.radius = 17;
+    enemy.integrity = 510 + Math.min(index, 4) * 85;
+    enemy.maxIntegrity = enemy.integrity;
+    enemy.age = 0;
+    enemy.courseAttack = null;
+    enemy.courseRounds = 0;
+    enemy.courseLockedHeight = null;
+    enemy.position.set(0, FLIGHT.startAltitude + 6, player.position.z - 210);
+    enemy.previousPosition.copy(enemy.position);
+    enemy.model.position.copy(enemy.position);
+    orientationFrom(0, 0, 0, enemy.model.quaternion);
+    enemy.model.visible = true;
+    return enemy;
+  }
+
+  updateCourse(dt, player) {
+    this.#pool.forEachActive((enemy) => {
+      enemy.previousPosition.copy(enemy.position);
+      enemy.age += dt;
+      if (enemy.type === RUNNER_BOSS) {
+        const retreat = Math.max(0, enemy.age - 5.18);
+        const range = 131 + 79 * Math.exp(-enemy.age * 1.4) + 680 * retreat * retreat;
+        enemy.position.set(Math.sin(enemy.age * 1.8) * 4, FLIGHT.startAltitude + 6, player.position.z - range);
+        orientationFrom(0, retreat * 0.48, Math.sin(enemy.age * 1.8) * 0.13, enemy.model.quaternion);
+        enemy.model.position.copy(enemy.position);
+        if (enemy.age >= BOSS_DURATION) this.release(enemy);
+        return;
+      }
+      const approach = Math.min(1, enemy.age / 0.68);
+      const entry = 1 - approach * approach * (3 - 2 * approach);
+      const exit = Math.max(0, enemy.age - (enemy.courseSide === 0 ? 1.08 : 1.27));
+      enemy.position.x = enemy.courseLane * RUNNER.laneSpacing + enemy.courseSide * entry * 64 + enemy.breakSide * exit * exit * 96;
+      enemy.position.z += enemy.speed * dt;
+      const lateral = (enemy.position.x - enemy.previousPosition.x) / dt;
+      const heading = Math.PI - Math.atan(lateral / 95);
+      orientationFrom(heading, 0, clamp(lateral / 280, -0.65, 0.65), enemy.model.quaternion);
+      enemy.model.position.copy(enemy.position);
+      if (enemy.age >= 2.35 || player.position.z - enemy.position.z < -35) this.release(enemy);
+    });
+  }
+
+  shiftCourse(offset) {
+    for (const enemy of this.#pool.active) {
+      enemy.position.z += offset;
+      enemy.previousPosition.z += offset;
+      enemy.model.position.z += offset;
+    }
+  }
+
   /** Take an enemy out of the world. */
   release(enemy) {
     if (!enemy?.active) return;
     enemy.model.visible = false;
+    if (enemy.runnerBeacon) enemy.runnerBeacon.visible = false;
     this.#pool.release(enemy);
   }
 

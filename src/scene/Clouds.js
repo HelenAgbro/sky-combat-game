@@ -150,9 +150,9 @@ export class Clouds {
    * @param {{x:number, z:number}} focus the aircraft
    * @param {{x:number, z:number}} forward the aircraft's heading
    */
-  update(dt, camera, focus, forward) {
+  update(dt, camera, focus, forward, courseOrigin = 0) {
     if (!this.#mesh) {
-      this.#driftCirrus(dt, camera);
+      this.#driftCirrus(dt, camera, courseOrigin);
       return;
     }
 
@@ -184,16 +184,20 @@ export class Clouds {
     this.#mesh.instanceMatrix.needsUpdate = true;
     if (colorsDirty) this.#mesh.instanceColor.needsUpdate = true;
 
-    this.#driftCirrus(dt, camera);
+    this.#driftCirrus(dt, camera, courseOrigin);
+  }
+
+  shiftCourse(offset) {
+    for (const cloud of this.#clouds) cloud.z += offset;
   }
 
   /**
    * Keep the cirrus sheet centred on the camera, snapped to its own tile, so the
    * pattern stays locked to the world instead of sliding along with the player.
    */
-  #driftCirrus(dt, camera) {
+  #driftCirrus(dt, camera, courseOrigin) {
     this.#cirrus.position.x = Math.round(camera.position.x / CIRRUS_TILE) * CIRRUS_TILE;
-    this.#cirrus.position.z = Math.round(camera.position.z / CIRRUS_TILE) * CIRRUS_TILE;
+    this.#cirrus.position.z = Math.round((camera.position.z - courseOrigin) / CIRRUS_TILE) * CIRRUS_TILE + courseOrigin;
 
     const offset = this.#cirrusTexture.offset;
     offset.x = (offset.x + dt * 0.0016) % 1;

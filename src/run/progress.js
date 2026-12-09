@@ -12,6 +12,7 @@
  */
 
 export const BEST_DISTANCE_KEY = 'sky-combat.bestDistance.v1';
+export const RUNNER_BEST_DISTANCE_KEY = 'sky-combat.runner.bestDistance.v1';
 
 /** Used to prove the store really works before it is trusted. */
 const PROBE_KEY = 'sky-combat.probe';
@@ -48,9 +49,9 @@ export function resolveStorage() {
  * @param {Storage|null} [storage]
  * @returns {number} 0 when there is no record
  */
-export function readBestDistance(storage = resolveStorage()) {
+export function readBestDistance(storage = resolveStorage(), key = BEST_DISTANCE_KEY) {
   try {
-    const raw = storage?.getItem(BEST_DISTANCE_KEY);
+    const raw = storage?.getItem(key);
     if (raw === null || raw === undefined || raw === '') return 0;
     const value = Number(raw);
     return Number.isFinite(value) && value > 0 ? value : 0;
@@ -83,13 +84,14 @@ export function isRecord(metres, best) {
  * @param {number} [previous] the best already known, when the caller caches it
  * @returns {number} the best distance after this run
  */
-export function recordBestDistance(storage, metres, previous = readBestDistance(storage)) {
+export function recordBestDistance(storage, metres, previous, key = BEST_DISTANCE_KEY) {
+  previous ??= readBestDistance(storage, key);
   const best = Number.isFinite(previous) && previous > 0 ? previous : 0;
   if (!isRecord(metres, best)) return best;
 
   const rounded = Math.round(metres);
   try {
-    storage?.setItem(BEST_DISTANCE_KEY, String(rounded));
+    storage?.setItem(key, String(rounded));
   } catch {
     // A refused write costs the player the memory, not the run.
   }

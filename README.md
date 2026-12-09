@@ -1,12 +1,18 @@
 # Sky Combat
 
-A 3D aerial combat arcade game for [start.ng](https://start.ng) — third-person fighter
-jet flight over sweeping scenery, with coins, power-ups, fuel, enemies and a public
-leaderboard ranked on distance.
+A 3D aerial runner for [start.ng](https://start.ng). Switch lanes, follow coin trails,
+dodge cliffs and missiles, and take on the Storm Carrier.
 
-**Stage 10 status.** The game supports start.ng pilot profiles, ranked flights and a
-distance leaderboard. Flights pass through five scenery zones. Finish a flight to
-bank coins for the hangar and weapon shop.
+Choose **Start runner course** to play. The jet flies forward automatically. Tap
+`A` / `D` or the horizontal arrows to switch lanes, and `W` / `S` or the vertical arrows
+to change height. Hold `Space` to fire and press `M` for a missile. On a phone, swipe
+to steer and use the **Fire** and **Missile** buttons. `P`, `Escape`, or **Pause** pauses the run.
+
+Follow the opening trail through the centre, then move into the right-hand gap.
+Milestones award coins as the pace increases, and the Storm Carrier first appears
+just after 2 km. Completing a run banks coins for the hangar and weapon shop and
+saves a runner best on this device. The start.ng leaderboard ranks the original
+**Start flight** mode.
 
 > **The aircraft is temporary artwork.** No licensed model is available yet — the obvious
 > sources were checked and none of them has a detailed fighter under a licence this project
@@ -17,7 +23,7 @@ bank coins for the hangar and weapon shop.
 
 ---
 
-## Controls
+## Free-flight controls
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
@@ -212,16 +218,17 @@ the result.
 ## Testing
 
 ```bash
-npm run test:unit         # 134 unit tests: flight model, state machine, quality tiers,
+npm run test:unit         # flight model, runner course and progression, quality tiers,
                           # cloud and island layout, zone blending, collisions, the distance
                           # ramp, spawn placement, enemy patterns, the object pool, fuel, the
                           # power-up clocks, coin patterns, pickups, the odometer, the local
                           # record, assets, data
 npm run smoke             # opens dist/ in headless Chrome, flies, screenshots, fails on errors
-npm run test:acceptance   # 18 browser checks: framing at six viewport shapes, resize, the WebGL
+npm run test:acceptance   # browser checks: framing at six viewport shapes, resize, the WebGL
                           # failure path, keyboard and touch, pause, smoothness, the scene's
                           # resource budget, a full zone transition, the fight, coins/fuel/
-                          # power-ups, replay, purchases, scenery, audio, rankings and short steering taps
+                          # power-ups, replay, purchases, scenery, audio, rankings, runner boss
+                          # encounters and sharing from a 320 px phone
 npm test                  # all three
 ```
 

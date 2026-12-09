@@ -25,19 +25,25 @@ import {
 import { AircraftFactory } from '../aircraft/AircraftFactory.js';
 import { AircraftPreview } from '../aircraft/AircraftPreview.js';
 import { PlayerAircraft } from '../aircraft/PlayerAircraft.js';
+import { RunnerController } from '../aircraft/RunnerController.js';
 import { Combat } from '../combat/Combat.js';
+import { RUNNER_BOSS } from '../combat/Enemies.js';
 import { AIRCRAFT } from '../data/aircraft.js';
 import { WEAPONS } from '../data/weapons.js';
 import { flightReward, PilotProfile } from '../progression/PilotProfile.js';
 import { DEFAULT_ZONE_ID, getZone, zoneForDistance, ZONE_LEG_METRES } from '../data/zones.js';
 import { Pickups } from '../run/Pickups.js';
+import { COURSE_REBASE } from '../run/courseLayout.js';
 import { RunState } from '../run/RunState.js';
 import { addFuel, isFuelEmpty } from '../run/fuel.js';
-import { readBestDistance, recordBestDistance, resolveStorage } from '../run/progress.js';
+import { readBestDistance, recordBestDistance, resolveStorage, RUNNER_BEST_DISTANCE_KEY } from '../run/progress.js';
+import { runnerMilestone, RUNNER_MILESTONE_METRES, runnerScore, runnerTier } from '../run/runnerProgress.js';
 import { CameraController } from '../scene/CameraController.js';
 import { Clouds } from '../scene/Clouds.js';
 import { DistantRidge } from '../scene/DistantRidge.js';
 import { Lighting } from '../scene/Lighting.js';
+import { PracticeCourse } from '../scene/PracticeCourse.js';
+import { RunnerCourse } from '../scene/RunnerCourse.js';
 import { Sky } from '../scene/Sky.js';
 import { Terrain } from '../scene/Terrain.js';
 import { World } from '../scene/World.js';
@@ -47,6 +53,8 @@ import { RUN, DEMO_FLIGHT, RENDER } from './config.js';
 import { GameState, STATES } from './GameState.js';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const RUNNER_MISSILE_CAPACITY = 3;
+const COURSE_FORWARD = new Vector3(0, 0, -1);
 
 /** Controls centred, for the glide after a run ends. */
 const COAST_INPUT = Object.freeze({
@@ -64,6 +72,15 @@ export class Game {
   #onVisibility;
   /** Unsubscribes the keyboard pause action. */
   #unsubscribeInput = null;
+  #unsubscribeRunner = null;
+  #flightController = null;
+  #runnerMode = null;
+  #runnerBest = 0;
+  #runnerMilestone = 0;
+  #milestoneNotice = null;
+  #missiles = 0;
+  #cannonPressed = false;
+  #missilePressed = false;
   /**
    * A finished run's numbers, frozen at the moment it ended.
    *
@@ -114,12 +131,24 @@ export class Game {
     this.cameraOverride = handler;
   }
 
+  get runnerMode() {
+    return this.#runnerMode;
+  }
+
+  runnerCommand(command, direction) {
+    if (!this.#runnerMode || !this.state.is(STATES.FLYING)) return;
+    if (command === 'fire') this.#cannonPressed = true;
+    else if (command === 'missile') this.#missilePressed = true;
+    else this.aircraft.controller.move(command, direction);
+  }
+
   /** Build the renderer, the scene and the aircraft. Throws when WebGL is missing. */
   async init() {
     this.state.set(STATES.LOADING);
 
     // Preserve the best distance from earlier builds independently of the pilot profile.
     this.bestDistance = readBestDistance(this.storage);
+    this.#runnerBest = readBestDistance(this.storage, RUNNER_BEST_DISTANCE_KEY);
 
     const metrics = readDeviceMetrics();
     if (!metrics.webgl) {
@@ -202,6 +231,11 @@ export class Game {
     this.combat = new Combat({ preset: this.quality.preset });
     this.scene.add(this.combat.group);
     this.combat.on('destroyed', (payload) => this.#onDestroyed(payload));
+    this.combat.on('kill', ({ coins, boss }) => {
+      if (this.#runnerMode !== 'course') return;
+      this.run.addCoins(coins);
+      if (boss) this.#resupplyMissiles(1);
+    });
 
     /*
      * What the run has collected. Coins, fuel and power-ups are placed ahead of the aircraft
@@ -224,9 +258,14 @@ export class Game {
 
     this.cameraRig = new CameraController(this.camera);
     this.cameraRig.snap(this.aircraft);
+    this.practiceCourse = new PracticeCourse();
+    this.scene.add(this.practiceCourse.group);
+    this.runnerCourse = new RunnerCourse(this.pickups);
+    this.scene.add(this.runnerCourse.group);
 
     // One key press, one toggle: the InputManager reports the edge, not the held key.
     this.#unsubscribeInput = this.input?.on('pause', () => this.togglePause()) ?? null;
+    this.#unsubscribeRunner = this.input?.on('runner', (...command) => this.runnerCommand(...command)) ?? null;
 
     this.#addEventListeners();
     this.state.set(STATES.MENU);
@@ -271,13 +310,32 @@ export class Game {
     this.#preview.draw(this.renderer, player, canvas, this.scene.environment);
   }
 
-  #applyLoadout(player) {
+  #applyLoadout(player, runnerMode = null) {
+    if (this.#flightController) {
+      this.aircraft.controller = this.#flightController;
+      this.#flightController = null;
+    }
     if (this.aircraft !== player) {
       this.scene.remove(this.aircraft.object3D);
       this.aircraft = player;
       this.scene.add(player.object3D);
     }
     this.aircraft.reset();
+    this.#runnerMode = runnerMode;
+    if (runnerMode) {
+      this.#flightController = this.aircraft.controller;
+      this.aircraft.controller = new RunnerController({ progressive: runnerMode === 'course' });
+      this.aircraft.sync(1);
+      this.practiceCourse.update(0);
+    }
+    this.practiceCourse.group.visible = Boolean(runnerMode);
+    this.runnerCourse.group.visible = runnerMode === 'course';
+    this.cameraRig.runner = Boolean(runnerMode);
+    this.#missiles = runnerMode ? RUNNER_MISSILE_CAPACITY : 0;
+    this.#runnerMilestone = 0;
+    this.#milestoneNotice = null;
+    this.#missilePressed = false;
+    this.#cannonPressed = false;
     this.weapon = WEAPONS.find(({ id }) => id === this.profile.equipped('weapon'));
     this.combat.reset({ armour: this.aircraft.aircraft.attributes.armour, weapon: this.weapon });
     this.cameraRig.snap(this.aircraft);
@@ -324,8 +382,20 @@ export class Game {
 
   /** Everything the HUD, the results screen and the tests need to read. */
   telemetry() {
+    const course = this.#runnerMode === 'course';
+    const controller = this.aircraft?.controller;
+    const fight = this.combat?.telemetry();
     return {
       state: this.state.current,
+      runnerPractice: this.#runnerMode === 'practice',
+      runnerCourse: course,
+      courseGate: course ? this.runnerCourse.nextGate(controller.distance) : null,
+      courseThreat: course && this.state.is(STATES.FLYING, STATES.PAUSED)
+        ? this.combat.courseThreat(this.aircraft.renderPosition) : null,
+      coursePace: course ? runnerTier(controller.distance) : null,
+      courseMilestone: course && this.#milestoneNotice?.until > controller.elapsed ? this.#milestoneNotice : null,
+      runnerBestDistance: this.#runnerBest,
+      missiles: this.#missiles,
       tier: this.tier,
       renderScale: this.quality?.renderScale ?? 1,
       frameMs: this.frameMs,
@@ -354,15 +424,17 @@ export class Game {
       fuelInAir: this.pickups?.fuelActive ?? 0,
       powerInAir: this.pickups?.powerActive ?? 0,
       pickupCapacity: this.pickups?.capacity ?? 0,
-      ...(this.combat?.telemetry() ?? {}),
+      ...fight,
       ...(this.aircraft?.telemetry() ?? {}),
+      combatScore: fight?.score ?? 0,
+      score: course ? runnerScore(controller.distance, this.run.coins, fight.score) : fight?.score ?? 0,
       /*
        * A finished run's numbers, spread last so they win over the live aircraft's odometer:
        * the wreck keeps flying while the summary is up, but the run does not keep scoring.
        */
       ...(this.#summary ?? {}),
       /** The local record, and whether the run that just ended beat it. */
-      bestDistance: this.bestDistance,
+      bestDistance: course ? this.#runnerBest : this.bestDistance,
       balance: this.profile.balance,
       banking: this.#banking,
       weapon: this.weapon?.id ?? WEAPONS[0].id,
@@ -381,7 +453,7 @@ export class Game {
     if (!this.camera || !this.aircraft) return null;
     this.#reticlePoint
       .copy(this.aircraft.renderPosition)
-      .addScaledVector(this.aircraft.forward, 600)
+      .addScaledVector(this.#runnerMode ? COURSE_FORWARD : this.aircraft.forward, 600)
       .project(this.camera);
 
     return {
@@ -395,6 +467,8 @@ export class Game {
   #projectCoin() {
     if (!this.state.is(STATES.FLYING, STATES.PAUSED) || !this.camera || !this.pickups) return null;
     const { renderPosition, forward } = this.aircraft;
+    // The course itself shows the entire trail. A reticle over the next token obscures it.
+    if (this.#runnerMode) return null;
     const coin = this.pickups.nextCoin(renderPosition, forward);
     if (!coin) return null;
 
@@ -404,7 +478,9 @@ export class Game {
   #projectContacts() {
     if (!this.state.is(STATES.FLYING, STATES.PAUSED) || !this.combat) return null;
     const { renderPosition, forward } = this.aircraft;
-    const locked = this.combat.aimTarget(renderPosition, forward);
+    const course = this.#runnerMode === 'course';
+    const direction = course ? COURSE_FORWARD : forward;
+    const locked = course ? this.combat.aimCourseTarget(renderPosition) : this.combat.aimTarget(renderPosition, direction);
     let enemy = locked;
     let enemyPriority = Infinity;
     let balloon = null;
@@ -414,8 +490,10 @@ export class Game {
       for (const contact of this.combat.enemies.active) {
         this.#contactOffset.subVectors(contact.position, renderPosition);
         const range = this.#contactOffset.length();
-        if (range > 1350) continue;
-        const priority = range + (this.#contactOffset.dot(forward) < 0 ? 550 : 0);
+        if (range > (course ? 340 : 1350)) continue;
+        const ahead = this.#contactOffset.dot(direction);
+        if (course && ahead < 14) continue;
+        const priority = range + (ahead < 0 ? 550 : 0);
         if (priority < enemyPriority) {
           enemy = contact;
           enemyPriority = priority;
@@ -435,7 +513,7 @@ export class Game {
     return {
       target: enemy ? {
         ...this.#projectGuide(enemy.position, renderPosition.distanceTo(enemy.position)),
-        name: enemy.type.name,
+        name: course && enemy.type.id !== 'drone' && enemy.type !== RUNNER_BOSS ? `${enemy.type.name} fighter` : enemy.type.name,
         locked: enemy === locked,
       } : null,
       balloon: balloon ? this.#projectGuide(balloon.position, balloonDistance) : null,
@@ -478,7 +556,7 @@ export class Game {
   #reticlePoint = new Vector3();
 
   /** Begin a flight. Nothing a previous run collected survives into this one. */
-  start() {
+  start({ runnerMode = null } = {}) {
     if (this.#banking) return false;
     if (!this.state.is(STATES.FLYING) && !this.state.can(STATES.FLYING)) return false;
     const id = this.profile.equipped('aircraft');
@@ -489,7 +567,7 @@ export class Game {
       const visit = this.#loadoutVisit;
       this.#queuedStart = this.#loadAircraft(id).then((loaded) => {
         if (loaded && this.state.is(state) && visit === this.#loadoutVisit
-            && this.profile.equipped('aircraft') === id) this.start();
+            && this.profile.equipped('aircraft') === id) this.start({ runnerMode });
       }).catch((error) => console.error('[SkyCombat] could not load aircraft', error))
         .finally(() => { this.#queuedStart = null; });
       return false;
@@ -499,9 +577,13 @@ export class Game {
     this.#manualZone = false;
     this.#nextZoneAt = ZONE_LEG_METRES;
     this.zones.setZone(DEFAULT_ZONE_ID, { seconds: 0 });
-    this.#applyLoadout(player);
+    this.#applyLoadout(player, runnerMode);
     this.run?.reset();
     this.pickups?.reset();
+    if (runnerMode === 'course') {
+      this.runnerCourse.reset();
+      this.combat.prepareCourse();
+    }
     this.accumulator = 0;
     if (!this.state.set(STATES.FLYING)) return false;
     this.emit('flightStarted');
@@ -536,6 +618,8 @@ export class Game {
    */
   pause() {
     if (!this.state.is(STATES.FLYING)) return false;
+    this.#missilePressed = false;
+    this.#cannonPressed = false;
     if (!this.state.set(STATES.PAUSED)) return false;
     this.emit('paused');
     return true;
@@ -636,11 +720,12 @@ export class Game {
     if (this.cameraOverride) this.cameraOverride(this.camera, this.aircraft);
     else this.cameraRig.update(dt, this.aircraft);
     const focus = this.aircraft.renderPosition;
+    const courseOrigin = this.aircraft.controller.courseOrigin ?? 0;
     this.sky.update(this.camera);
     this.lighting.update(this.sky.sunDirection, focus);
-    this.world.update(dt, focus);
-    this.clouds.update(dt, this.camera, focus, this.aircraft.forward);
-    this.terrain.update(focus);
+    this.world.update(dt, focus, courseOrigin);
+    this.clouds.update(dt, this.camera, focus, this.aircraft.forward, courseOrigin);
+    this.terrain.update(focus, courseOrigin);
     this.ridge.update(this.camera);
     this.combat.updateVisuals(dt, this.camera);
     this.pickups.updateVisuals(dt, this.camera);
@@ -660,6 +745,7 @@ export class Game {
     // A finished run: the wreck glides on with the controls centred, rather than keeping
     // whatever the player was holding when it came apart.
     if (this.state.is(STATES.RESULTS)) {
+      if (this.#runnerMode) return;
       this.aircraft.update(step, COAST_INPUT);
       return;
     }
@@ -677,6 +763,26 @@ export class Game {
    */
   #simulateFlight(step) {
     const controller = this.aircraft.controller;
+
+    if (this.#runnerMode) {
+      this.aircraft.update(step, { fire: this.#cannonPressed || (this.input?.read().fire ?? false) });
+      if (this.#runnerMode === 'course') this.#creditMilestones(controller);
+      if (-controller.position.z >= COURSE_REBASE) {
+        controller.rebaseCourse(COURSE_REBASE);
+        this.cameraRig.shiftCourse(COURSE_REBASE);
+        this.combat.shiftCourse(COURSE_REBASE);
+        this.clouds.shiftCourse(COURSE_REBASE);
+        this.pickups.shiftCourseCoins(COURSE_REBASE);
+      }
+      const launch = this.#missilePressed && this.#missiles > 0;
+      if (this.combat.updateRunner(step, controller, launch, this.#runnerMode === 'course')) this.#missiles -= 1;
+      this.#cannonPressed = false;
+      this.#missilePressed = false;
+      const dangerLanes = this.#runnerMode === 'course' ? this.combat.courseThreat(controller.position)?.lanes : 0;
+      this.practiceCourse.update(controller.distance, controller.courseOrigin, dangerLanes);
+      if (this.#runnerMode === 'course' && this.state.is(STATES.FLYING)) this.#simulateCourse(step, controller);
+      return;
+    }
 
     this.aircraft.update(step, this.input?.read());
     this.combat.update(step, controller);
@@ -701,6 +807,37 @@ export class Game {
       this.#nextZoneAt = (Math.floor(controller.distance / ZONE_LEG_METRES) + 1) * ZONE_LEG_METRES;
       this.zones.setZone(zoneForDistance(controller.distance));
     }
+  }
+
+  #simulateCourse(step, controller) {
+    this.runnerCourse.update(controller.distance, controller.courseOrigin);
+    const hit = this.runnerCourse.takeHit(controller);
+    if (hit) this.combat.hitCourseHazard(hit, controller.position);
+    if (!this.state.is(STATES.FLYING)) return;
+
+    const coins = this.pickups.updateCourseCoins(step, controller);
+    if (coins > 0) {
+      this.run.addCoins(coins);
+      this.emit('coin');
+    }
+  }
+
+  #creditMilestones(controller) {
+    const reached = Math.floor(controller.distance / RUNNER_MILESTONE_METRES);
+    while (this.#runnerMilestone < reached) {
+      this.#runnerMilestone += 1;
+      const { coins, missiles } = runnerMilestone(this.#runnerMilestone);
+      this.run.addCoins(coins);
+      const resupplied = this.#resupplyMissiles(missiles);
+      this.#milestoneNotice = { number: this.#runnerMilestone, coins, missiles: resupplied, until: controller.elapsed + 2.4 };
+      this.emit('coin');
+    }
+  }
+
+  #resupplyMissiles(amount) {
+    const added = Math.min(amount, RUNNER_MISSILE_CAPACITY - this.#missiles);
+    this.#missiles += added;
+    return added;
   }
 
   /** Credit whatever the aircraft has just flown through. */
@@ -793,13 +930,16 @@ export class Game {
     const fight = this.combat?.telemetry() ?? {};
 
     const distance = Math.max(0, controller.distance);
-    const previousBest = this.bestDistance;
-    const bestDistance = recordBestDistance(this.storage, distance, previousBest);
+    const course = this.#runnerMode === 'course';
+    const previousBest = course
+      ? Math.max(this.#runnerBest, readBestDistance(this.storage, RUNNER_BEST_DISTANCE_KEY)) : this.bestDistance;
+    const bestDistance = recordBestDistance(this.storage, distance, previousBest, course ? RUNNER_BEST_DISTANCE_KEY : undefined);
     const newBest = bestDistance > previousBest;
-    this.bestDistance = bestDistance;
+    if (course) this.#runnerBest = bestDistance;
+    else this.bestDistance = bestDistance;
     const coins = this.run?.coins ?? 0;
     const kills = fight.kills ?? 0;
-    const payout = flightReward({ distance, kills, coins });
+    const payout = course ? coins : flightReward({ distance, kills, coins });
     const banking = this.profile.bank(payout);
     if (banking) {
       this.#banking = true;
@@ -818,7 +958,7 @@ export class Game {
       coins,
       kills,
       payout,
-      score: fight.score ?? 0,
+      score: course ? runnerScore(distance, coins, fight.score ?? 0) : fight.score ?? 0,
       shotsFired: fight.shotsFired ?? 0,
       shotsHit: fight.shotsHit ?? 0,
       accuracy: fight.accuracy ?? 0,
@@ -898,6 +1038,7 @@ export class Game {
     this.renderer.setAnimationLoop(null);
     this.started = false;
     this.#unsubscribeInput?.();
+    this.#unsubscribeRunner?.();
     this.#unsubscribeInput = null;
     window.removeEventListener('resize', this.#onResize);
     window.removeEventListener('orientationchange', this.#onResize);
@@ -909,6 +1050,8 @@ export class Game {
     this.terrain?.dispose();
     this.ridge?.dispose();
     this.combat?.dispose();
+    this.practiceCourse?.dispose();
+    this.runnerCourse?.dispose();
     this.pickups?.dispose();
     for (const player of this.#aircraftById.values()) this.#disposeAirframe(player);
     this.#aircraftById.clear();
