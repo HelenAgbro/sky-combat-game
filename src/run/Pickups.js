@@ -48,7 +48,7 @@ import { MAX_PATTERN_COINS, choosePattern, writePattern } from './pickupLayout.j
 export const PICKUP_PLAYER_RADIUS = 6;
 
 /** Visual radius of a coin, in metres. Larger than a real coin, so it reads at distance. */
-const COIN_RADIUS = 5;
+const COIN_RADIUS = 6;
 
 /**
  * Height of the beacon over a fuel canister or a power-up, in metres.
@@ -584,10 +584,16 @@ export class Pickups {
   }
 
   #ageCoins(dt, position, forward) {
-    const lifespan = this.#config.coins.lifespan;
+    const { lifespan, magnetRadius, magnetSpeed } = this.#config.coins;
     this.#coins.forEachActive((coin) => {
       coin.age += dt;
       coin.roll += dt * 1.9;
+      const distance = coin.position.distanceTo(position);
+      if (distance < magnetRadius) {
+        // The visible coin comes to the aircraft when it passes within reach. The
+        // ordinary overlap test still handles collection and releases the pool slot.
+        coin.position.lerp(position, Math.min(1, magnetSpeed * dt / Math.max(distance, 1)));
+      }
       if (this.#isGone(coin, position, forward, lifespan)) this.#coins.release(coin);
     });
     // The instance matrices are written once per frame by `updateVisuals`, so nothing is

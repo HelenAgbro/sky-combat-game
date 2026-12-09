@@ -81,8 +81,8 @@ export const PATTERNS = Object.freeze({
   /** Turns in toward the player while far away, then breaks off past them. */
   engage(enemy, context, out) {
     const bearing = bearingTo(enemy.position, context.position, _bearing);
-    const closing = bearing.range > 420;
-    out.heading = closing ? bearing.heading : bearing.heading + 2.4;
+    const closing = bearing.range > 225;
+    out.heading = closing ? bearing.heading : bearing.heading + (enemy.breakSide ?? 1) * 2.4;
     out.climb = clamp(bearing.climb, -0.22, 0.22);
     out.speed = closing ? 1.05 : 0.95;
     return out;

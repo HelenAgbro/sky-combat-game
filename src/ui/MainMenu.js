@@ -23,7 +23,7 @@ export class MainMenu {
         <div class="menu-copy">
           <a class="eyebrow menu-home" href="https://start.ng">← start.ng</a>
           <h1 class="wordmark">SKY <span>COMBAT</span></h1>
-          <p class="tagline">Fly, fight and chase the greatest distance.</p>
+          <p class="tagline">Collect coins, dodge balloons and shoot down red-marked fighters.</p>
           <div class="menu-actions">
             <button class="btn primary" type="button" data-action="start">Start flight</button>
             <button class="btn ghost" type="button" data-action="hangar">Hangar</button>

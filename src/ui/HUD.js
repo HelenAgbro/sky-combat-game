@@ -19,8 +19,11 @@ export class HUD {
   #fields;
   #warning;
   #reticle;
-  #coinGuide;
-  #coinGuideText;
+  #guides;
+  #cue;
+  #fireHint;
+  #hitConfirmUntil = 0;
+  #killCueUntil = 0;
   #damage;
   #fuelBar;
   #fuelFill;
@@ -34,6 +37,7 @@ export class HUD {
   constructor(root, { showKeyHint = true } = {}) {
     this.#element = document.createElement('div');
     this.#element.className = 'hud';
+    this.#fireHint = showKeyHint ? 'Hold Space' : 'Hold Fire';
     this.#element.innerHTML = `
       <div class="hud-tower">
       <div class="hud-readout">
@@ -59,6 +63,13 @@ export class HUD {
       <div class="hud-coin-guide" data-role="coin-guide" aria-hidden="true" hidden>
         <span></span>
       </div>
+      <div class="hud-coin-guide hud-contact hud-hostile" data-role="hostile" aria-hidden="true" hidden>
+        <span></span>
+      </div>
+      <div class="hud-coin-guide hud-contact hud-balloon" data-role="balloon" aria-hidden="true" hidden>
+        <span></span>
+      </div>
+      <p class="hud-cue" data-role="flight-cue" role="status" hidden></p>
       <div class="hud-damage" data-role="damage" aria-hidden="true"></div>
       ${showKeyHint ? '<p class="hud-hint">W A S D or arrows to fly · Shift to boost · Space to fire · P to pause</p>' : ''}
     `;
@@ -75,8 +86,11 @@ export class HUD {
     };
     this.#warning = this.#element.querySelector('[data-role="warning"]');
     this.#reticle = this.#element.querySelector('[data-role="reticle"]');
-    this.#coinGuide = this.#element.querySelector('[data-role="coin-guide"]');
-    this.#coinGuideText = this.#coinGuide.querySelector('span');
+    this.#guides = Object.fromEntries(['coin-guide', 'hostile', 'balloon'].map((role) => {
+      const marker = this.#element.querySelector(`[data-role="${role}"]`);
+      return [role, { marker, label: marker.querySelector('span') }];
+    }));
+    this.#cue = this.#element.querySelector('[data-role="flight-cue"]');
     this.#damage = this.#element.querySelector('[data-role="damage"]');
     this.#fuelBar = this.#element.querySelector('[data-role="fuel"]');
     this.#fuelFill = this.#element.querySelector('[data-role="fuel-fill"]');
@@ -128,7 +142,10 @@ export class HUD {
     this.#updateFuel(telemetry.fuel ?? 1);
     this.#updatePowers(telemetry.powerups);
     this.#updateReticle(telemetry.reticle);
-    this.#updateCoinGuide(telemetry.coinGuide);
+    this.#updateGuide('coin-guide', telemetry.coinGuide);
+    this.#updateGuide('hostile', telemetry.contacts?.target, telemetry.contacts?.target?.name);
+    this.#updateGuide('balloon', telemetry.contacts?.balloon, 'Balloon');
+    this.#updateFlightCue(telemetry);
 
     const warning = this.#warningText(telemetry, hull);
     if (this.#last.warning !== warning) {
@@ -267,28 +284,77 @@ export class HUD {
     this.#reticle.style.top = `${reticle.y}%`;
   }
 
-  #updateCoinGuide(guide) {
+  #updateGuide(role, guide, title = '') {
+    const entry = this.#guides[role];
+    const { marker, label } = entry;
     const hidden = !guide;
-    if (this.#coinGuide.hidden !== hidden) this.#coinGuide.hidden = hidden;
+    if (marker.hidden !== hidden) marker.hidden = hidden;
     if (!guide) return;
+
     const x = Math.round(guide.x * 10) / 10;
     const y = Math.round(guide.y * 10) / 10;
-    if (x !== this.#last.coinX || y !== this.#last.coinY) {
-      this.#last.coinX = x;
-      this.#last.coinY = y;
-      this.#coinGuide.style.left = `${x}%`;
-      this.#coinGuide.style.top = `${y}%`;
+    if (x !== entry.x || y !== entry.y) {
+      entry.x = x;
+      entry.y = y;
+      marker.style.left = `${x}%`;
+      marker.style.top = `${y}%`;
     }
     const angle = guide.edge ? Math.round(guide.angle) : null;
-    if (angle !== this.#last.coinAngle) {
-      this.#last.coinAngle = angle;
-      this.#coinGuide.classList.toggle('is-edge', guide.edge);
-      this.#coinGuide.style.setProperty('--guide-angle', `${angle ?? 0}deg`);
+    if (angle !== entry.angle) {
+      entry.angle = angle;
+      marker.classList.toggle('is-edge', guide.edge);
+      marker.style.setProperty('--guide-angle', `${angle ?? 0}deg`);
     }
     const distance = Math.round(guide.distance / 5) * 5;
-    if (distance !== this.#last.coinDistance) {
-      this.#last.coinDistance = distance;
-      this.#coinGuideText.textContent = `${distance} m`;
+    const text = title ? `${title} · ${distance} m` : `${distance} m`;
+    if (text !== entry.text) {
+      entry.text = text;
+      label.textContent = text;
+    }
+  }
+
+  #updateFlightCue(telemetry) {
+    const { elapsed, shotsHit, kills, contacts, underFire, lastKill } = telemetry;
+    if (shotsHit > (this.#last.shotsHit ?? 0)) this.#hitConfirmUntil = elapsed + 0.18;
+    if (kills > (this.#last.kills ?? 0)) this.#killCueUntil = elapsed + 1.4;
+    this.#last.shotsHit = shotsHit;
+    this.#last.kills = kills;
+
+    const ready = Boolean(contacts?.target?.locked);
+    const hit = elapsed < this.#hitConfirmUntil;
+    if (ready !== this.#last.ready || hit !== this.#last.hit) {
+      this.#last.ready = ready;
+      this.#last.hit = hit;
+      this.#reticle.classList.toggle('is-ready', ready);
+      this.#reticle.classList.toggle('is-confirmed', hit);
+    }
+
+    let message = '';
+    let tone = 'route';
+    if (underFire) {
+      tone = 'danger';
+      message = ready ? `Under fire · ${this.#fireHint} to return fire` : 'Under fire · turn away from the incoming shots';
+    } else if (lastKill && elapsed < this.#killCueUntil) {
+      tone = 'hit';
+      message = `${lastKill} down`;
+    } else if (contacts?.balloon?.distance < 215) {
+      tone = 'avoid';
+      message = 'Balloon ahead · steer around it';
+    } else if (ready && (kills === 0 || elapsed < 16)) {
+      tone = 'danger';
+      message = `Hostile in range · ${this.#fireHint} to shoot`;
+    } else if (contacts?.target && (kills === 0 || elapsed < 16)) {
+      tone = 'danger';
+      message = 'Turn toward the red target';
+    } else if (elapsed < 3.6) {
+      message = 'Follow the gold coin trail';
+    }
+    if (message !== this.#last.cue || tone !== this.#last.cueTone) {
+      this.#last.cue = message;
+      this.#last.cueTone = tone;
+      this.#cue.dataset.tone = tone;
+      this.#cue.textContent = message;
+      this.#cue.hidden = !message;
     }
   }
 
@@ -315,7 +381,11 @@ export class HUD {
   show() {
     if (!this.#element.classList.contains('is-visible')) {
       this.#lastHull = null;
+      this.#hitConfirmUntil = 0;
+      this.#killCueUntil = 0;
       delete this.#last.coins;
+      delete this.#last.shotsHit;
+      delete this.#last.kills;
     }
     this.#element.classList.add('is-visible');
   }

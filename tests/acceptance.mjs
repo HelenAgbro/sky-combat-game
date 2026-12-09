@@ -22,7 +22,8 @@
  *  14. a flight funds an aircraft and weapon purchase, and its loadout survives reload;
  *  15. the distance route, audio startup, mute and pause hold;
  *  16. start.ng profile, authenticated score and public rankings;
- *  17. short steering taps and collecting a natural opening coin trail.
+ *  17. short steering taps and collecting a natural opening coin trail;
+ *  18. the opening attack, a real hostile hit, a marked balloon, and a touch-triggered kill.
  *
  * This is not decoration. Check 1 caught the wingtips leaving the frame on a phone while
  * the camera offset was a fixed distance; check 8 is what would catch a scene that leaks
@@ -953,6 +954,7 @@ async function main() {
       if (!coin) return { placed: false };
 
       // 120 m ahead: about a second of flight at cruise, well outside the collection radius.
+      for (const spare of game.pickups.coinPool.active.slice(1)) spare.position.x += 400;
       coin.position.copy(player.position).addScaledVector(player.forward, 120);
       return { placed: true, before: game.telemetry().coins, inAir: game.pickups.coinsActive };
     });
@@ -1924,6 +1926,53 @@ async function main() {
     if (climbed < 0.2 || dived > -0.15) problems.push('short up and down inputs did not reverse pitch quickly');
     console.log(`   collected ${openingCoins} coins without steering; brief taps turned, reversed, climbed and dived`);
     await arcade.close();
+
+    // ---------------------------------------------------------------- a real opening encounter
+    console.log('\n18. Does the opening give a new pilot coins, danger and a target to shoot?');
+    const opening = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await opening.goto(base, { waitUntil: 'load' });
+    await opening.waitForFunction(() => window.__sky?.ready);
+    await opening.click('.menu [data-action="start"]');
+    await opening.waitForFunction(() => window.__sky.telemetry().coins >= 3, null, { timeout: 6000 });
+    await opening.waitForSelector('.hud-hostile:not([hidden]):not(.is-edge)', { timeout: 5000 });
+    await opening.waitForFunction(() => {
+      const flight = window.__sky.telemetry();
+      return flight.enemyShotsFired > 0 && flight.underFire && flight.enemyShots > 0
+        && document.querySelector('.hud-cue').textContent.includes('Under fire');
+    }, null, { timeout: 5500 });
+    await opening.waitForFunction(() => {
+      const flight = window.__sky.telemetry();
+      return flight.hull < flight.hullMax;
+    }, null, { timeout: 5000 });
+    await opening.waitForSelector('.hud-balloon:not([hidden]):not(.is-edge)', { timeout: 5000 });
+    const danger = await opening.evaluate(() => window.__sky.telemetry());
+    await opening.close();
+
+    const firing = await browser.newPage({
+      viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+    });
+    await firing.goto(`${base}/?touch`, { waitUntil: 'load' });
+    await firing.waitForFunction(() => window.__sky?.ready);
+    await firing.getByRole('button', { name: 'Start flight' }).tap();
+    await firing.waitForFunction(() => window.__sky.telemetry().contacts?.target?.locked
+      && document.querySelector('.hud-cue').textContent.includes('Hold Fire'));
+    const openingFireBox = await firing.getByRole('button', { name: 'Fire', exact: true }).boundingBox();
+    const touch = await firing.context().newCDPSession(firing);
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: openingFireBox.x + openingFireBox.width / 2, y: openingFireBox.y + openingFireBox.height / 2, id: 1 }],
+    });
+    await firing.waitForFunction(() => window.__sky.telemetry().kills >= 1, null, { timeout: 6000 });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const victory = await firing.evaluate(() => window.__sky.telemetry());
+    if (victory.shotsHit < 3 || victory.shotsFired < 3 || victory.coins < 3) {
+      problems.push('the opening touch kill did not come from real shots after collecting coins');
+    }
+    console.log(
+      `   idle flight: ${danger.coins} coins, ${danger.enemyShotsFired} hostile shots, hull ${danger.hull}%, balloon marked`
+      + ` · touch flight: ${victory.shotsHit} hits, ${victory.kills} kill`,
+    );
+    await firing.close();
 
     console.log(`\n${problems.length === 0 ? 'ALL CHECKS PASSED' : `${problems.length} PROBLEM(S):`}`);
     for (const problem of problems) console.log(`   - ${problem}`);

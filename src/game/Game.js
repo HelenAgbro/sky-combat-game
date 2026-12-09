@@ -342,6 +342,7 @@ export class Game {
       /** Where the nose is pointing on screen, as a percentage of the frame. */
       reticle: this.#projectReticle(),
       coinGuide: this.#projectCoin(),
+      contacts: this.#projectContacts(),
       /**
        * Coins, the power-up slots and the longest countdown, from `RunState`. The slots are
        * the same objects every frame, so the HUD can read them without anything being
@@ -397,22 +398,82 @@ export class Game {
     const coin = this.pickups.nextCoin(renderPosition, forward);
     if (!coin) return null;
 
-    const point = this.#coinPoint.copy(coin).project(this.camera);
-    if (point.z < -1 || point.z > 1) return null;
+    return this.#projectGuide(coin, renderPosition.distanceTo(coin));
+  }
+
+  #projectContacts() {
+    if (!this.state.is(STATES.FLYING, STATES.PAUSED) || !this.combat) return null;
+    const { renderPosition, forward } = this.aircraft;
+    const locked = this.combat.aimTarget(renderPosition, forward);
+    let enemy = locked;
+    let enemyPriority = Infinity;
+    let balloon = null;
+    let balloonDistance = 700;
+
+    if (!enemy) {
+      for (const contact of this.combat.enemies.active) {
+        this.#contactOffset.subVectors(contact.position, renderPosition);
+        const range = this.#contactOffset.length();
+        if (range > 1350) continue;
+        const priority = range + (this.#contactOffset.dot(forward) < 0 ? 550 : 0);
+        if (priority < enemyPriority) {
+          enemy = contact;
+          enemyPriority = priority;
+        }
+      }
+    }
+
+    for (const obstacle of this.combat.obstacles.active) {
+      this.#contactOffset.subVectors(obstacle.position, renderPosition);
+      const range = this.#contactOffset.length();
+      if (range < balloonDistance && this.#contactOffset.dot(forward) > range * 0.62) {
+        balloon = obstacle;
+        balloonDistance = range;
+      }
+    }
+
+    return {
+      target: enemy ? {
+        ...this.#projectGuide(enemy.position, renderPosition.distanceTo(enemy.position)),
+        name: enemy.type.name,
+        locked: enemy === locked,
+      } : null,
+      balloon: balloon ? this.#projectGuide(balloon.position, balloonDistance) : null,
+    };
+  }
+
+  #projectGuide(position, distance) {
+    const point = this.#guidePoint.copy(position).applyMatrix4(this.camera.matrixWorldInverse);
+    const behind = point.z >= -this.camera.near;
+    if (behind) {
+      // Keep the direction of a hostile behind the viewpoint without projecting it
+      // through the camera, which would mirror its direction on the screen.
+      const angle = Math.atan2(-point.y, point.x || 0.01);
+      return {
+        x: clamp(50 + Math.cos(angle) * 80, 8, 92),
+        y: clamp(50 + Math.sin(angle) * 80, 25, 82),
+        edge: true,
+        angle: angle * 180 / Math.PI,
+        distance,
+      };
+    }
+
+    point.applyMatrix4(this.camera.projectionMatrix);
     const x = 50 + point.x * 50;
     const y = 50 - point.y * 50;
-    const edgeX = clamp(x, 7, 93);
-    const edgeY = clamp(y, 23, 86);
+    const edgeX = clamp(x, 8, 92);
+    const edgeY = clamp(y, 25, 82);
     return {
       x: edgeX,
       y: edgeY,
       edge: x !== edgeX || y !== edgeY,
       angle: Math.atan2(y - edgeY, x - edgeX) * 180 / Math.PI,
-      distance: renderPosition.distanceTo(coin),
+      distance,
     };
   }
 
-  #coinPoint = new Vector3();
+  #guidePoint = new Vector3();
+  #contactOffset = new Vector3();
 
   #reticlePoint = new Vector3();
 

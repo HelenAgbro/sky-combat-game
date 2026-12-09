@@ -108,7 +108,9 @@ export class Obstacles {
   /** One balloon, merged down to one mesh per material and cloned per slot. */
   #buildPrototype() {
     const envelope = new MeshStandardMaterial({
-      color: new Color('#d9502a'),
+      color: new Color('#f47324'),
+      emissive: new Color('#723300'),
+      emissiveIntensity: 0.65,
       roughness: 0.62,
       metalness: 0.05,
       envMapIntensity: 0.7,

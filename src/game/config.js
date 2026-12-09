@@ -141,13 +141,15 @@ export const COMBAT = {
     damage: 34,
     /** Aim scatter, in radians. Small: this is a gun, not a spray. */
     spread: 0.0045,
+    assistRange: 860,
+    assistDot: 0.977,
     capacity: 64,
   },
 
   /** Enemy guns. Slower, weaker and much less accurate, so a fight is survivable. */
   enemyGun: {
-    cooldown: 1.5,
-    speed: 400,
+    cooldown: 1.45,
+    speed: 440,
     lifespan: 2.2,
     damage: 7,
     spread: 0.02,
@@ -161,20 +163,26 @@ export const COMBAT = {
     /** Ceiling on enemies alive at once, whatever the difficulty ramp says. */
     hardCap: 7,
     /** Seconds into a run before the first one appears. */
-    firstSpawn: 3.5,
-    minSpawnDistance: 750,
-    maxSpawnDistance: 1150,
+    firstSpawn: 3.6,
+    opening: {
+      minSpawnDistance: 505, maxSpawnDistance: 525,
+      minLateralOffset: 36, maxLateralOffset: 49,
+      signedAltitude: true, minAltitudeOffset: -12, maxAltitudeOffset: 16,
+      speed: 62, firstShot: 0.55,
+    },
+    minSpawnDistance: 470,
+    maxSpawnDistance: 790,
     /**
      * How far off the player's flight path an enemy may appear, sideways and
      * vertically. The minimum matters: nothing is ever spawned dead ahead at close
      * range, so every enemy is avoidable.
      */
-    minLateralOffset: 80,
-    maxLateralOffset: 340,
-    minVerticalOffset: 45,
-    maxVerticalOffset: 200,
+    minLateralOffset: 67,
+    maxLateralOffset: 175,
+    minVerticalOffset: 15,
+    maxVerticalOffset: 75,
     /** Collision radius, in metres. Generous, so a near miss still counts as a hit. */
-    radius: 9,
+    radius: 13,
     /** Hull of one enemy. Two solid hits, or one long burst. */
     integrity: 100,
     /** What ramming one costs the player. */
@@ -182,7 +190,7 @@ export const COMBAT = {
     /** Points a kill is worth. */
     scorePerKill: 100,
     /** Seconds between enemy shots at the start of a run, before the ramp. */
-    fireInterval: 3.2,
+    fireInterval: 1.2,
   },
 
   /** Environmental hazards: tethered balloons the player has to fly around. */
@@ -192,26 +200,26 @@ export const COMBAT = {
      * difficulty ramp (`ramp.obstacleInterval`) rather than a second number here, so there is
      * only ever one answer to "how busy is the sky".
      */
-    firstSpawn: 8,
-    minSpawnDistance: 1000,
-    maxSpawnDistance: 2800,
+    firstSpawn: 5.2,
+    minSpawnDistance: 340,
+    maxSpawnDistance: 595,
     /** Nothing is ever placed dead ahead: a hazard you cannot see is not a hazard. */
-    minLateralOffset: 55,
-    maxLateralOffset: 460,
+    minLateralOffset: 48,
+    maxLateralOffset: 108,
     /**
      * Altitude relative to the player at the moment of placement, as a signed band:
      * hazards sit above and below the flight path, not only above it.
      */
     signedAltitude: true,
-    minAltitudeOffset: -140,
-    maxAltitudeOffset: 240,
+    minAltitudeOffset: -25,
+    maxAltitudeOffset: 36,
     /** Collision radius of the envelope, in metres. */
-    radius: 12,
+    radius: 20,
     damage: 34,
     /** Seconds a hazard stays in the world before it is recycled. */
     lifespan: 40,
     /** Envelope radius at build time, before the per-instance scale. */
-    envelopeRadius: 9,
+    envelopeRadius: 17,
   },
 
   /** The player's hull. */
@@ -239,10 +247,10 @@ export const COMBAT = {
     /** Metres over which the ramp then climbs to its hardest setting. */
     distance: 12000,
     /** Seconds between enemy arrivals. */
-    spawnInterval: [8, 2.8],
+    spawnInterval: [4.6, 2.65],
     maxAlive: [2, 6],
     speed: [0.8, 1.15],
-    fireRate: [0.4, 1],
+    fireRate: [0.72, 1.15],
     /** Seconds between balloons: the hazards ramp with the fight, not on their own. */
     obstacleInterval: [3.4, 2.2],
   },
@@ -266,9 +274,9 @@ export const RUN = {
   coins: {
     /** Pennies are pooled too, so there is a hard ceiling on what is on screen. */
     capacity: 48,
-    firstSpawn: 0.8,
+    firstSpawn: 0.25,
     openingCount: 6,
-    openingDistance: 365,
+    openingDistance: 245,
     /** Seconds between patterns. */
     interval: 3.5,
     /** A pattern is a short line of coins rather than a single one. */
@@ -276,16 +284,18 @@ export const RUN = {
     /** How many coins one pattern holds, inclusive range. */
     perPattern: [4, 7],
     /** Metres between coins along the pattern. */
-    spacing: 44,
+    spacing: 34,
     /** Where the middle of the pattern is placed, ahead of the player. */
-    minSpawnDistance: 385,
-    maxSpawnDistance: 625,
+    minSpawnDistance: 260,
+    maxSpawnDistance: 460,
     maxLateralOffset: 68,
     /** Altitude relative to the player, as a signed band. */
     minAltitudeOffset: -36,
     maxAltitudeOffset: 36,
     /** Collection radius in metres, before adding the aircraft’s pickup reach. */
     radius: 23,
+    magnetRadius: 54,
+    magnetSpeed: 164,
     /** Coins a single one is worth. */
     value: 1,
     /** Seconds a coin survives before it is recycled. */

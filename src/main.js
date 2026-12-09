@@ -270,6 +270,8 @@ async function boot() {
     // ended, and the summary and the menu's record are both filled from it.
     game.combat.on('fire', (special) => audio.shot(special));
     game.combat.on('damage', () => audio.cue('hit'));
+    game.combat.on('hit', () => audio.cue('hitConfirm'));
+    game.combat.on('underFire', () => audio.cue('underFire'));
     game.combat.on('kill', () => audio.cue('kill'));
     game.on('coin', () => audio.cue('coin'));
     game.on('refuelled', () => audio.cue('fuel'));

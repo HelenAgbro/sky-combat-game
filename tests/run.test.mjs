@@ -459,3 +459,22 @@ test('a short steering tap can line up a coin to the side and above cruise altit
   }
   pickups.dispose();
 });
+
+test('a close pass pulls the visible coin in before crediting the pickup', () => {
+  const pickups = new Pickups({ preset: {}, config: RUN });
+  const aircraft = new AircraftController({});
+  pickups.spawnCoins(aircraft);
+  const coin = pickups.coinPool.active[0];
+  coin.position.set(44, aircraft.altitude, -44);
+  for (const spare of pickups.coinPool.active.slice(1)) pickups.coinPool.release(spare);
+
+  let collected = 0;
+  for (let i = 0; i < 65; i += 1) {
+    aircraft.step(1 / 60);
+    pickups.update(1 / 60, aircraft);
+    collected += pickups.collect(aircraft).coins;
+  }
+  assert.equal(collected, 1);
+  assert.equal(coin.active, false);
+  pickups.dispose();
+});

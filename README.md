@@ -55,14 +55,12 @@ The HUD tells you when a limit is being pushed against. Nothing teleports.
 Fictional arcade dogfighting. There are three enemy aircraft (Wasp, Kite and Ember), a gun,
 and tethered balloons to fly around. Nothing here models a real air force.
 
-- **Enemies** fly readable patterns — patrol, weave, orbit and engage — rather than a flight
-  model, and they are always placed *off* your flight path so every one is avoidable. They
-  arrive more often, fly faster and shoot more as the run goes on.
-- **The gun** fires at its own cadence while you hold it, and inherits your own speed, so
-  flying fast makes it hit harder. The reticle is drawn where the nose actually points, not
-  in the middle of the frame.
-- **Hazards** are balloons drifting in your altitude band. Flying into one bursts it and
-  takes a third of your hull.
+- **First encounter.** Follow the gold coin trail. A hostile fighter approaches
+  after about four seconds, and an amber-marked balloon appears shortly afterward.
+- **Shoot the red target.** Turn toward its brackets. When the reticle lights up,
+  hold **Space** or **Fire**. The cannon helps lead a nearby target inside its aiming cone.
+- **Under fire.** Red tracers are incoming shots. Turn away to evade them. Give tethered
+  balloons a wide berth. A hit lights the reticle, and the HUD names the aircraft you shoot down.
 - **The run ends** when the hull reaches zero or the tank runs dry, and the summary reports
   distance, your best distance, kills, coins, score, time, shots fired and accuracy — with a
   title that says which of the two happened.
@@ -78,7 +76,7 @@ What the run collects, all of it pooled on the same recycled-grid principle as t
 
 - **Coins** start with a straight trail of six ahead of the aircraft. Later trails
   come in lines, short arcs and shallow slaloms. The gold marker shows the nearest
-  coin ahead and points toward it when it reaches the edge of the view.
+  coin ahead and points toward it off-screen. A close pass pulls coins in toward the jet.
 - **Fuel** burns faster with the throttle open and far faster on boost: a full tank is about
   111 s at full throttle and 247 s at idle. It is clamped to `0…1` in both directions, shown
   as a bar that turns amber below a quarter, and an empty tank ends the run — calling the
@@ -111,8 +109,8 @@ the short version:
   frozen the moment the run ends, so it does not creep up while the wreck coasts behind the
   panel.
 - **The fight gets harder with distance**, not with the clock: the first 1 200 m hold the easiest
-  setting flat, then a smoothstep ramp over 12 km takes enemies from one every 8 s to one every
-  2.8 s, from 2 alive to 6, and balloons from one every 3.4 s to one every 2.2 s. No step in the
+  setting flat, then a smoothstep ramp over 12 km takes enemies from one every 4.6 s to one every
+  2.65 s, and balloons from one every 3.4 s to one every 2.2 s. No step in the
   curve is bigger than the one before it — a unit test walks the ramp in 20 m increments.
 - **Pause freezes everything** — position, fuel, distance, the power-up clocks, the enemies and
   their shots — while the scene keeps rendering. Resuming does not fast-forward, and pause never
@@ -214,13 +212,13 @@ the result.
 ## Testing
 
 ```bash
-npm run test:unit         # 132 unit tests: flight model, state machine, quality tiers,
+npm run test:unit         # 134 unit tests: flight model, state machine, quality tiers,
                           # cloud and island layout, zone blending, collisions, the distance
                           # ramp, spawn placement, enemy patterns, the object pool, fuel, the
                           # power-up clocks, coin patterns, pickups, the odometer, the local
                           # record, assets, data
 npm run smoke             # opens dist/ in headless Chrome, flies, screenshots, fails on errors
-npm run test:acceptance   # 17 browser checks: framing at six viewport shapes, resize, the WebGL
+npm run test:acceptance   # 18 browser checks: framing at six viewport shapes, resize, the WebGL
                           # failure path, keyboard and touch, pause, smoothness, the scene's
                           # resource budget, a full zone transition, the fight, coins/fuel/
                           # power-ups, replay, purchases, scenery, audio, rankings and short steering taps

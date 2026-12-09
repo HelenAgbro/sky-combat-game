@@ -79,10 +79,10 @@ pair interpolated by an **eased** position on it.
 
 | Setting | Start | Top |
 | --- | --- | --- |
-| Seconds between enemies | 8 | 2.8 |
+| Seconds between enemies | 4.6 | 2.65 |
 | Enemies alive (ceiling) | 2 | 6 |
 | Enemy speed multiplier | 0.8 | 1.15 |
-| Enemy fire-rate multiplier | 0.4 | 1 |
+| Enemy fire-rate multiplier | 0.72 | 1.15 |
 | Seconds between balloons | 3.4 | 2.2 |
 
 Three decisions make it fair rather than merely steeper:

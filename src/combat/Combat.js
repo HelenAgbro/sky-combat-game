@@ -39,6 +39,20 @@ const _origin = new Vector3();
 const _direction = new Vector3();
 const _point = new Vector3();
 const _spread = new Vector3();
+const _velocity = new Vector3();
+const _targetOffset = new Vector3();
+const NOSE = new Vector3(0, 0, -1);
+
+/** Lead a moving arcade target by the time it takes the pooled projectile to meet it. */
+export function aimDirection(origin, target, velocity, speed, out) {
+  out.subVectors(target, origin);
+  const dot = out.dot(velocity);
+  const squared = out.lengthSq();
+  const discriminant = dot ** 2 + (speed ** 2 - velocity.lengthSq()) * squared;
+  const denominator = Math.sqrt(Math.max(0, discriminant)) - dot;
+  if (denominator > 0) out.addScaledVector(velocity, squared / denominator);
+  return out.normalize();
+}
 
 export class Combat {
   #group;
@@ -52,6 +66,10 @@ export class Combat {
   #listeners = new Map();
 
   #spawnTimer = 0;
+  #opening = true;
+  #underFire = 0;
+  #enemyShotsFired = 0;
+  #lastKill = null;
   #cooldown = 0;
   #grace = 0;
   #ended = false;
@@ -80,12 +98,16 @@ export class Combat {
     this.#obstacles = new Obstacles({ preset, config: config.obstacles, seed: seed + 29 });
     this.#playerShots = new Projectiles({
       capacity: config.gun.capacity,
-      colour: '#ffd27a',
+      colour: '#ffe283',
+      radius: 0.22,
+      length: 9,
       name: 'player-shots',
     });
     this.#enemyShots = new Projectiles({
       capacity: config.enemyGun.capacity,
-      colour: '#ff6a8a',
+      colour: '#ff3e72',
+      radius: 0.48,
+      length: 17,
       name: 'enemy-shots',
     });
     this.#impacts = new Impacts({ capacity: preset.impacts ?? 32 });
@@ -145,6 +167,10 @@ export class Combat {
     this.#impacts.releaseAll();
 
     this.#spawnTimer = this.#config.enemies.firstSpawn;
+    this.#opening = true;
+    this.#underFire = 0;
+    this.#enemyShotsFired = 0;
+    this.#lastKill = null;
     this.#cooldown = 0;
     this.#grace = 0;
     this.#ended = false;
@@ -177,7 +203,7 @@ export class Combat {
     this.#specialAmmo = next;
     this.#damageScale = next ? (tuning?.specialDamageScale ?? 2.2) : 1;
     this.#tracerScale = next ? (tuning?.specialTracerScale ?? 1.7) : 1;
-    this.#playerShots.setColour(next ? '#bff0ff' : '#ffd27a');
+    this.#playerShots.setColour(next ? '#bff0ff' : '#ffe283');
     return true;
   }
 
@@ -218,12 +244,13 @@ export class Combat {
     const difficulty = difficultyAt(player.distance, this.#config);
     this.#level = difficulty.level;
     if (this.#grace > 0) this.#grace = Math.max(0, this.#grace - dt);
+    if (this.#underFire > 0) this.#underFire = Math.max(0, this.#underFire - dt);
 
     // Spawn.
     this.#spawnTimer -= dt;
     if (this.#spawnTimer <= 0) {
       this.#spawnTimer = difficulty.spawnInterval;
-      this.#enemies.spawn(player);
+      if (this.#enemies.spawn(player, this.#opening)) this.#opening = false;
     }
 
     this.#enemies.update(dt, player, difficulty.speed);
@@ -256,13 +283,23 @@ export class Combat {
     this.#cooldown = gun.cooldown * (this.#weapon?.cooldownScale ?? 1);
     this.#shotsFired += 1;
 
-    this.#aimFrom(player, MUZZLE_FORWARD, gun.spread);
+    const forward = player.forward;
+    _origin.copy(player.position).addScaledVector(forward, MUZZLE_FORWARD);
+    const target = this.aimTarget(player.position, forward);
+    const speed = gun.speed + player.speed;
+    if (target) {
+      _velocity.subVectors(target.position, target.previousPosition).multiplyScalar(1 / dt);
+      aimDirection(_origin, target.position, _velocity, speed, _direction);
+    } else {
+      _direction.copy(forward);
+    }
+    this.#scatter(gun.spread);
     // The shot inherits the aircraft's own speed: flying fast makes the gun hit harder,
     // which is both true and satisfying.
     const shot = this.#playerShots.fire(
       _origin,
       _direction,
-      gun.speed + player.speed,
+      speed,
       gun.lifespan,
       this.#tracerScale,
     );
@@ -281,7 +318,25 @@ export class Combat {
     });
   }
 
-  /** Enemies shoot rarely, and only when the player is close enough to be a threat. */
+  /** The target closest to the nose inside the cannon's short assist cone. */
+  aimTarget(position, forward) {
+    const gun = this.#config.gun;
+    let target = null;
+    let bestDot = gun.assistDot;
+    for (const enemy of this.#enemies.active) {
+      _targetOffset.subVectors(enemy.position, position);
+      const rangeSquared = _targetOffset.lengthSq();
+      if (rangeSquared > gun.assistRange ** 2 || rangeSquared < 1) continue;
+      const dot = _targetOffset.dot(forward) / Math.sqrt(rangeSquared);
+      if (dot > bestDot) {
+        target = enemy;
+        bestDot = dot;
+      }
+    }
+    return target;
+  }
+
+  /** Hostiles fire visible bursts when their nose is roughly pointed at the player. */
   #fireEnemyGuns(dt, player, difficulty) {
     const gun = this.#config.enemyGun;
     const cooldown = gun.cooldown / Math.max(0.05, difficulty.fireRate);
@@ -290,31 +345,33 @@ export class Combat {
       enemy.fireCooldown -= dt;
       if (enemy.fireCooldown > 0) continue;
 
-      const dx = player.position.x - enemy.position.x;
-      const dy = player.position.y - enemy.position.y;
-      const dz = player.position.z - enemy.position.z;
-      const range = Math.hypot(dx, dy, dz);
+      _targetOffset.subVectors(player.position, enemy.position);
+      const range = _targetOffset.length();
+      enemy.fireCooldown = 0.2;
+      if (range > gun.maxRange || range < 55) continue;
+      _direction.copy(NOSE).applyQuaternion(enemy.model.quaternion);
+      if (_targetOffset.dot(_direction) / range < 0.58) continue;
 
-      enemy.fireCooldown = cooldown * (0.7 + this.#random() * 0.6);
-      if (range > gun.maxRange) continue;
+      if (enemy.burstRemaining === 0) enemy.burstRemaining = gun.burstSize;
+      enemy.burstRemaining -= 1;
+      enemy.fireCooldown = enemy.burstRemaining > 0
+        ? gun.burstGap
+        : cooldown * (0.8 + this.#random() * 0.45);
+      _origin.copy(enemy.position).addScaledVector(_direction, MUZZLE_FORWARD);
+      _velocity.copy(player.forward).multiplyScalar(player.speed);
+      aimDirection(_origin, player.position, _velocity, gun.speed, _direction);
+      this.#scatter(this.#enemyShotsFired === 0 ? gun.spread * 0.2 : gun.spread);
 
-      _direction.set(dx / range, dy / range, dz / range);
-      _spread.set(
-        (this.#random() - 0.5) * gun.spread * 2,
-        (this.#random() - 0.5) * gun.spread * 2,
-        (this.#random() - 0.5) * gun.spread * 2,
-      );
-      _direction.add(_spread).normalize();
-      _origin.copy(enemy.position);
-
-      this.#enemyShots.fire(_origin, _direction, gun.speed, gun.lifespan);
+      if (this.#enemyShots.fire(_origin, _direction, gun.speed, gun.lifespan)) {
+        this.#enemyShotsFired += 1;
+        if (this.#underFire <= 0) this.#emit('underFire');
+        this.#underFire = 1.6;
+        this.#impacts.spawn(_origin, { size: 4.5, colour: '#ff5076', life: 0.12, growth: 0.8 });
+      }
     }
   }
 
-  /** A shot leaves the nose, with a little scatter so a stream of them is a cone. */
-  #aimFrom(player, forward, spread) {
-    _origin.copy(player.position).addScaledVector(player.forward, forward);
-    _direction.copy(player.forward);
+  #scatter(spread) {
     _spread.set(
       (this.#random() - 0.5) * spread * 2,
       (this.#random() - 0.5) * spread * 2,
@@ -421,6 +478,7 @@ export class Combat {
     if (!enemy.active) return;
 
     this.#kills += 1;
+    this.#lastKill = enemy.type.name;
     this.#score += this.#config.enemies.scorePerKill;
     const position = enemy.position;
     this.#enemies.release(enemy);
@@ -492,6 +550,9 @@ export class Combat {
       obstacleCapacity: this.#obstacles.capacity,
       playerShots: this.#playerShots.activeCount,
       enemyShots: this.#enemyShots.activeCount,
+      enemyShotsFired: this.#enemyShotsFired,
+      underFire: this.#underFire > 0,
+      lastKill: this.#lastKill,
       impacts: this.#impacts.activeCount,
       ended: this.#ended,
       specialAmmo: this.#specialAmmo,

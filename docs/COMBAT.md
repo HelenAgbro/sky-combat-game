@@ -41,7 +41,7 @@ sweptSphereHit(from, to, centre, radius)   // combat/collisions.js
 ```
 
 This matters more than it sounds. A shot travels at 640 m/s, which is more than ten metres in
-a single 60 Hz step, and an enemy's collision radius is nine metres. A point test would have
+a single 60 Hz step, and an enemy's collision radius is thirteen metres. A point test would have
 the shot in front of the target on one step and behind it on the next, and would miss most of
 the shots that should have connected. The unit tests assert the tunnelling case directly: a
 shot that starts fifteen metres short of a target and ends fifteen metres past it, with
@@ -80,23 +80,17 @@ than hopeful:
    same `Game.#endRun`, which refuses a second ending. A collision and an empty tank in the
    same step therefore still produce one summary. See [PICKUPS.md](PICKUPS.md).
 
-## Spawn safety
+## Opening encounter
 
-`combat/spawn.js` is pure and unit tested, because "enemies must not spawn in unavoidable
-positions" is a promise the placement rules have to keep. Three rules do it:
+Six coins appear on the flight line shortly after launch. At 3.6 seconds, the first
+fighter approaches from about 520 m ahead and slightly to the side. It opens fire
+after half a second and breaks off as the player closes. A balloon enters the
+forward view at 5.2 seconds. The HUD marks the closest relevant targets and signals
+incoming fire, gun hits and kills.
 
-1. nothing appears closer than 750 m (enemies) or 1,000 m (hazards), so there is always time
-   to react;
-2. nothing appears on the player's own flight path — every spawn is offset sideways by at
-   least 80 m, so it is always something to fly around rather than something to fly into;
-3. nothing is placed outside the play area, so a spawn can never be somewhere the player is
-   not allowed to go.
-
-The unit tests run 500 placements and assert all three.
-
-Enemies are also pointed *across* the player's path rather than straight down it. A head-on
-enemy closes at two hundred metres a second and gives the player nothing to aim at; one
-crossing the view is a fight.
+Later fighters spawn 470–790 m ahead in crossing patterns. Balloons spawn 340–595 m ahead
+with a lateral offset. Each spawn stays inside the play area. The collision and spawn
+checks use the same pooled objects as the visible aircraft, balloons and projectiles.
 
 ## Enemies
 
@@ -128,8 +122,8 @@ The ramp runs on **distance, not on the clock**, and that is the point: a run th
 minute has not earned a harder sky, and the number driving the fight is the same number the
 results screen reports. The first **1 200 m** hold the easiest setting flat, then every value is
 **eased** (smoothstep) from its first to its second over the next **12 000 m** — enemies arrive
-every 8 s at the start and every 2.8 s at the top, the ceiling rises from 2 to 6 alive, they fly
-44% faster and shoot 2.5× as often, and balloons fall from one every 3.4 s to one every 2.2 s.
+every 4.6 s at the start and every 2.65 s at the top. They fly about 44% faster and
+shoot about 60% more often. Balloons arrive every 3.4 s at the start and every 2.2 s at the top.
 The easing is what keeps it fair: a linear ramp joins the opening with a step and reaches its
 hardest setting at full speed, while a smoothstep is flat at both ends, so no metre is
 meaningfully harder than the one before it. `docs/RUN.md` has the curve, the numbers and the
@@ -150,5 +144,5 @@ tests that hold it in place.
 
 ```bash
 npm run test:unit          # collisions, the ramp, placement, patterns, the pool
-npm run test:acceptance    # group 10: firing, hits, kills, a collision, and the frame rate
+npm run test:acceptance    # groups 10 and 18: collisions and the natural opening encounter
 ```

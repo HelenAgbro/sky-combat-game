@@ -4,6 +4,8 @@ const EVENTS = {
   fuel: [330, 620, 0.26, 0.14, 'sine'],
   powerup: [420, 1010, 0.3, 0.16, 'triangle'],
   hit: [220, 108, 0.11, 0.12, 'triangle'],
+  hitConfirm: [540, 710, 0.09, 0.12, 'triangle'],
+  underFire: [335, 200, 0.35, 0.24, 'triangle'],
   kill: [145, 52, 0.42, 0.24, 'triangle'],
   lowFuel: [480, 320, 0.35, 0.15, 'sine'],
   results: [216, 83, 0.55, 0.19, 'triangle'],

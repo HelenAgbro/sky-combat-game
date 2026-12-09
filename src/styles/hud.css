@@ -542,3 +542,101 @@
     opacity: 1;
   }
 }
+
+/* Active contacts are shaped as well as coloured so they remain distinct over bright sky. */
+.hud-contact {
+  width: 32px;
+  height: 32px;
+}
+
+.hud-contact span {
+  top: auto;
+  bottom: calc(100% + 3px);
+  border: 1px solid currentColor;
+  padding: 2px 6px;
+  background: #161c27;
+}
+
+.hud-hostile {
+  color: #ff8289;
+}
+
+.hud-hostile:not(.is-edge)::before {
+  inset: 0;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+  clip-path: polygon(0 0, 100% 0, 100% 25%, 75% 25%, 75% 75%, 100% 75%, 100% 100%, 0 100%, 0 75%, 25% 75%, 25% 25%, 0 25%);
+  box-shadow: 0 0 0 1px #201017;
+}
+
+.hud-balloon {
+  color: #ffcf85;
+  width: 24px;
+  height: 24px;
+}
+
+.hud-balloon:not(.is-edge)::before {
+  inset: 3px;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+.hud-contact.is-edge::before {
+  inset: 8px;
+  border-width: 3px 3px 0 0;
+}
+
+.hud-coin-guide.is-edge {
+  z-index: 1;
+}
+
+.hud-contact {
+  z-index: 2;
+}
+
+.hud-reticle.is-ready {
+  border-width: 2px;
+  border-color: #ff808a;
+}
+
+.hud-reticle.is-confirmed {
+  border: 3px solid #fff1ac;
+  box-shadow: 0 0 8px #c67b2a;
+}
+
+.hud-cue {
+  position: absolute;
+  top: min(77%, calc(100% - 145px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 7px 11px;
+  border: 1px solid currentColor;
+  border-radius: 7px;
+  background: #111721;
+  color: #ffe08a;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.25;
+  z-index: 3;
+}
+
+.hud-cue[data-tone="danger"] {
+  color: #ff9ca3;
+}
+
+.hud-cue[data-tone="hit"] {
+  color: var(--accent);
+}
+
+@media (orientation: landscape) and (max-height: 490px) {
+  .hud-cue {
+    top: auto;
+    bottom: max(9px, env(safe-area-inset-bottom));
+    max-width: 40%;
+    font-size: 11px;
+  }
+}

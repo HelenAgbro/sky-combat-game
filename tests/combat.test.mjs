@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
+import { aimDirection } from '../src/combat/Combat.js';
 
 import { Pool } from '../src/combat/Pool.js';
 import { closestApproach, spheresOverlap, sweptSphereHit } from '../src/combat/collisions.js';
@@ -400,4 +401,15 @@ test('every zone names a scenery kind and a ridge kind', () => {
     assert.ok(zone.ridge.color && typeof zone.ridge.opacity === 'number');
     assert.ok(zone.exposure > 0);
   }
+});
+
+test('cannon aim meets a moving arcade target rather than the point it left', () => {
+  const origin = new Vector3();
+  const target = new Vector3(36, 8, -500);
+  const velocity = new Vector3(-13, 1, 62);
+  const direction = aimDirection(origin, target, velocity, 780, new Vector3());
+  const travel = direction.clone().multiplyScalar(780).sub(velocity);
+  const time = target.dot(travel) / travel.lengthSq();
+  assert.ok(time > 0);
+  assert.ok(travel.multiplyScalar(time).distanceTo(target) < 1e-6);
 });

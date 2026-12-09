@@ -6,13 +6,13 @@ What the run collects, and the rules that keep collecting it fair. The numbers a
 ## Coins
 
 A flight opens with six coins on the current flight path. Later patterns contain
-four to seven coins spaced 44 m apart, with their midpoint 385–625 m ahead. Lines,
+four to seven coins spaced 34 m apart, with their midpoint 260–460 m ahead. Lines,
 shallow vertical arcs and short slaloms use the same pool. Near the arena edge the
 generator waits for a clear placement. The HUD marks the nearest coin ahead.
 
-A coin can be collected within its 23 m radius plus the aircraft's 6 m pickup reach.
-The rendered coin faces the camera. Collection releases the coin before adding it
-to the flight total, which prevents a second credit.
+A coin within 54 m visibly pulls toward the aircraft. Collection still happens
+within the coin's 23 m radius plus the aircraft's 6 m pickup reach. The rendered
+coin faces the camera and is released before the game adds it to the flight total.
 
 The unit tests check both halves, and the acceptance suite flies an aircraft through a coin
 and then offers the same coin twice in one step.

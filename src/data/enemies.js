@@ -20,7 +20,7 @@ export const ENEMIES = [
     pattern: 'weave',
     speed: 96,
     turnRate: 0.75,
-    livery: { paint: '#4a3038', accent: '#ff6a4d', dark: '#241a1e', glass: '#3a2a30' },
+    livery: { paint: '#773345', accent: '#ff436f', dark: '#241a1e', glass: '#3a2a30' },
     shape: {
       length: 12.4,
       body: { width: 0.56, height: 0.6, exponent: 3 },
@@ -73,7 +73,7 @@ export const ENEMIES = [
     pattern: 'patrol',
     speed: 86,
     turnRate: 0.6,
-    livery: { paint: '#3c4148', accent: '#ff9a3c', dark: '#1e2126', glass: '#33404a' },
+    livery: { paint: '#645062', accent: '#ff527b', dark: '#1e2126', glass: '#33404a' },
     shape: {
       length: 14,
       body: { width: 0.72, height: 0.72, exponent: 2.6 },
@@ -126,7 +126,7 @@ export const ENEMIES = [
     pattern: 'engage',
     speed: 78,
     turnRate: 0.5,
-    livery: { paint: '#332b2b', accent: '#ffcf4d', dark: '#1b1616', glass: '#3a3230' },
+    livery: { paint: '#633832', accent: '#ff4c64', dark: '#1b1616', glass: '#3a3230' },
     shape: {
       length: 16.2,
       body: { width: 0.86, height: 0.82, exponent: 2.3 },

@@ -73,6 +73,8 @@ export class Enemies {
         age: 0,
         integrity: 0,
         fireCooldown: 0,
+        burstRemaining: 0,
+        breakSide: 1,
         pattern: 'patrol',
         speed: 90,
         turnRate: 0.6,
@@ -88,6 +90,7 @@ export class Enemies {
       enemy.type = type;
       enemy.model = this.#prototype(type).clone();
       enemy.model.name = `enemy:${type.id}`;
+      enemy.model.scale.setScalar(1.45);
       enemy.model.visible = false;
       this.#group.add(enemy.model);
     }
@@ -117,37 +120,34 @@ export class Enemies {
    * @param {{position:object, forward:object, right:object}} player
    * @returns {object|null} the enemy, or null when the pool or the ceiling is full
    */
-  spawn(player) {
+  spawn(player, opening = false) {
     if (this.#pool.activeCount >= this.#ceiling) return null;
 
     const enemy = this.#pool.acquire();
     if (!enemy) return null;
 
-    chooseSpawnPoint(this.#random, player, this.#config, enemy.position);
+    const approach = opening ? this.#config.opening : null;
+    chooseSpawnPoint(this.#random, player, approach ?? this.#config, enemy.position);
     enemy.previousPosition.copy(enemy.position);
 
-    /*
-     * Point them across the player's path rather than straight down it. A head-on enemy
-     * closes at two hundred metres a second and gives the player nothing to aim at; one
-     * crossing the view is a fight.
-     */
     const bearing = bearingTo(enemy.position, player.position, _bearing);
-    const crossing = (this.#random() < 0.5 ? -1 : 1) * (0.9 + this.#random() * 0.6);
-    enemy.baseHeading = bearing.heading + crossing;
+    enemy.breakSide = this.#random() < 0.5 ? -1 : 1;
+    enemy.baseHeading = bearing.heading + (approach ? 0 : enemy.breakSide * (0.38 + this.#random() * 0.44));
     enemy.heading = enemy.baseHeading;
-    enemy.climb = 0;
+    enemy.climb = approach ? bearing.climb : 0;
     enemy.bank = 0;
     enemy.phase = this.#random() * Math.PI * 2;
     enemy.age = 0;
     enemy.integrity = this.#config.integrity;
-    enemy.fireCooldown = this.#config.fireInterval * (0.5 + this.#random());
-    enemy.pattern = enemy.type.pattern;
-    enemy.speed = enemy.type.speed;
-    enemy.turnRate = enemy.type.turnRate;
+    enemy.fireCooldown = approach?.firstShot ?? this.#config.fireInterval * (0.5 + this.#random());
+    enemy.burstRemaining = 0;
+    enemy.pattern = approach ? 'engage' : enemy.type.pattern;
+    enemy.speed = approach?.speed ?? enemy.type.speed;
+    enemy.turnRate = approach ? 1.1 : enemy.type.turnRate;
 
     enemy.model.visible = true;
     enemy.model.position.copy(enemy.position);
-    orientationFrom(enemy.heading, 0, 0, enemy.model.quaternion);
+    orientationFrom(enemy.heading, enemy.climb, 0, enemy.model.quaternion);
 
     return enemy;
   }
@@ -297,9 +297,8 @@ export class Enemies {
     });
 
     /*
-     * One painted material for the hull and the wings: an enemy is read at range, and one
-     * texture set per type is already one too many. The navigation lights are not lit on
-     * an enemy — they reuse the dark material and become small bumps.
+     * The hull and wings share their paint. The hostile lights use the existing
+     * emissive material, making the silhouette easier to recognize at range.
      */
     this.#disposables.push(painted, dark, glass, nozzleGlow);
     return {
@@ -307,9 +306,9 @@ export class Enemies {
       skin: painted,
       dark,
       trim: dark,
-      navRed: dark,
-      navGreen: dark,
-      navWhite: dark,
+      navRed: nozzleGlow,
+      navGreen: nozzleGlow,
+      navWhite: nozzleGlow,
       glass,
       nozzleGlow,
     };
