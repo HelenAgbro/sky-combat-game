@@ -341,6 +341,7 @@ export class Game {
       controlSurfaces: Boolean(this.aircraft?.surfaces),
       /** Where the nose is pointing on screen, as a percentage of the frame. */
       reticle: this.#projectReticle(),
+      coinGuide: this.#projectCoin(),
       /**
        * Coins, the power-up slots and the longest countdown, from `RunState`. The slots are
        * the same objects every frame, so the HUD can read them without anything being
@@ -389,6 +390,29 @@ export class Game {
       onScreen: this.#reticlePoint.z <= 1,
     };
   }
+
+  #projectCoin() {
+    if (!this.state.is(STATES.FLYING, STATES.PAUSED) || !this.camera || !this.pickups) return null;
+    const { renderPosition, forward } = this.aircraft;
+    const coin = this.pickups.nextCoin(renderPosition, forward);
+    if (!coin) return null;
+
+    const point = this.#coinPoint.copy(coin).project(this.camera);
+    if (point.z < -1 || point.z > 1) return null;
+    const x = 50 + point.x * 50;
+    const y = 50 - point.y * 50;
+    const edgeX = clamp(x, 7, 93);
+    const edgeY = clamp(y, 23, 86);
+    return {
+      x: edgeX,
+      y: edgeY,
+      edge: x !== edgeX || y !== edgeY,
+      angle: Math.atan2(y - edgeY, x - edgeX) * 180 / Math.PI,
+      distance: renderPosition.distanceTo(coin),
+    };
+  }
+
+  #coinPoint = new Vector3();
 
   #reticlePoint = new Vector3();
 
@@ -548,6 +572,8 @@ export class Game {
     this.aircraft.updateEffects(dt);
 
     if (!this.state.is(STATES.PAUSED, STATES.HANGAR, STATES.SHOP, STATES.LEADERBOARD)) this.zones.update(dt);
+    if (this.cameraOverride) this.cameraOverride(this.camera, this.aircraft);
+    else this.cameraRig.update(dt, this.aircraft);
     const focus = this.aircraft.renderPosition;
     this.sky.update(this.camera);
     this.lighting.update(this.sky.sunDirection, focus);
@@ -557,8 +583,6 @@ export class Game {
     this.ridge.update(this.camera);
     this.combat.updateVisuals(dt, this.camera);
     this.pickups.updateVisuals(dt, this.camera);
-    if (this.cameraOverride) this.cameraOverride(this.camera, this.aircraft);
-    else this.cameraRig.update(dt, this.aircraft);
   }
 
   #simulate(step) {

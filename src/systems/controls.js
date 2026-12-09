@@ -9,7 +9,7 @@
 /**
  * Which keys drive which control.
  *
- * Pitch is `+1` to raise the nose and `-1` to lower it, roll is `+1` to the right,
+ * Pitch is `+1` to raise the nose and `-1` to lower it, roll steers and banks to the right at `+1`,
  * and yaw is the rudder, `+1` to the right. W/A/S/D and the arrow keys do the same
  * thing, so a player can use whichever they reach for first.
  */

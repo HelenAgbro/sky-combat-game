@@ -13,6 +13,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { AircraftController } from '../src/aircraft/AircraftController.js';
+import { readControls } from '../src/systems/controls.js';
 import { POWERUP_IDS } from '../src/data/powerups.js';
 import { FLIGHT, RUN } from '../src/game/config.js';
 import { Pickups } from '../src/run/Pickups.js';
@@ -220,7 +222,7 @@ test('an arc climbs and comes back down', () => {
 
   assert.ok(heights[0] < 1e-9 && heights[count - 1] < 1e-9, 'the ends sit on the flight path');
   const peak = Math.max(...heights);
-  assert.ok(peak > 20 && peak < 50, `the climb is gentle enough to follow (${peak.toFixed(1)} m)`);
+  assert.ok(peak > 12 && peak < 20, `the climb is gentle enough to follow (${peak.toFixed(1)} m)`);
   // An even number of coins has two equal middle steps, so either side of the centre is fine.
   const middle = (count - 1) / 2;
   assert.ok(Math.abs(heights.indexOf(peak) - middle) <= 0.5, 'and the peak is in the middle');
@@ -235,7 +237,7 @@ test('a slalom stays inside one pattern footprint', () => {
 
   // Never wider than the spacing: a single placement cannot stretch across the sky.
   assert.ok(widest <= 40 + 1e-6, `widest ${widest.toFixed(1)} m`);
-  assert.ok(widest > 20, 'but it does weave');
+  assert.ok(widest > 12 && widest <= 20, 'the weave stays shallow');
   assert.equal(out[1], 0, 'starting on the centre line');
 });
 
@@ -419,3 +421,41 @@ test('the telemetry snapshot is the same object every frame', () => {
 });
 
 
+
+test('the opening coin trail can be collected naturally each time a flight starts', () => {
+  const pickups = new Pickups({ preset: {}, config: RUN });
+  const aircraft = new AircraftController({});
+  for (let run = 0; run < 2; run += 1) {
+    let coins = 0;
+    for (let step = 0; step < 5 * 60; step += 1) {
+      aircraft.setInput(readControls([]));
+      aircraft.step(1 / 60);
+      pickups.update(1 / 60, aircraft);
+      coins += pickups.collect(aircraft).coins;
+    }
+    assert.equal(coins, RUN.coins.openingCount);
+    pickups.reset();
+    aircraft.reset();
+  }
+  pickups.dispose();
+});
+
+test('a short steering tap can line up a coin to the side and above cruise altitude', () => {
+  const pickups = new Pickups({ preset: {}, config: RUN });
+  for (const steer of [false, true]) {
+    const aircraft = new AircraftController({ attributes: { speed: 7, agility: 7 } });
+    pickups.reset();
+    pickups.spawnCoins(aircraft);
+    const target = pickups.coinPool.active[0];
+    target.position.set(50, aircraft.altitude + 28, -220);
+    for (const coin of pickups.coinPool.active.slice(1)) pickups.coinPool.release(coin);
+    for (let step = 0; step < 150; step += 1) {
+      const keys = steer && step < 11 ? ['ArrowUp', 'ArrowRight'] : [];
+      aircraft.setInput(readControls(keys));
+      aircraft.step(1 / 60);
+      pickups.collect(aircraft);
+    }
+    assert.equal(target.active, !steer);
+  }
+  pickups.dispose();
+});

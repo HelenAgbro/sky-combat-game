@@ -2,14 +2,14 @@
  * Sky Combat — the arcade flight model.
  *
  * Deliberately not a flight simulator: the aircraft has a throttle, a pitch, a
- * roll and a rudder, it banks into turns, and it levels itself when the stick is
- * centred. Everything here is pure maths over a position and a quaternion, with
+ * bank and a rudder. Steering changes the flight path while the jet banks,
+ * and a centred stick returns it to level flight. Everything here is pure maths over a position and a quaternion, with
  * no renderer, no DOM and no allocation inside the loop, so it can be simulated
  * headlessly in the unit tests.
  */
 import { Euler, Quaternion, Vector3 } from 'three';
 import { BOUNDS, FLIGHT } from '../game/config.js';
-import { clamp, headingError, radialDistance } from '../game/math.js';
+import { clamp, damp, headingError, lerp, radialDistance } from '../game/math.js';
 import { advanceDistance } from '../run/distance.js';
 import { burnFuel } from '../run/fuel.js';
 
@@ -21,15 +21,12 @@ export const NEUTRAL_INPUT = Object.freeze({
   boost: false,
 });
 
-const WORLD_UP = new Vector3(0, 1, 0);
 const LOCAL_FORWARD = new Vector3(0, 0, -1);
 const LOCAL_RIGHT = new Vector3(1, 0, 0);
 const LOCAL_UP = new Vector3(0, 1, 0);
 
 // Scratch objects, reused every step so the loop never allocates.
 const _euler = new Euler();
-const _spin = new Quaternion();
-const _worldSpin = new Quaternion();
 const _forward = new Vector3();
 const _right = new Vector3();
 const _up = new Vector3();
@@ -46,6 +43,11 @@ export function scaleFromAttributes({ speed = 5, agility = 5, fuel = 5 } = {}) {
 }
 
 export class AircraftController {
+  #heading = 0;
+  #pitch = 0;
+  #bank = 0;
+  #turnRate = 0;
+
   constructor({ attributes = {}, position = null } = {}) {
     this.position = position ? position.clone() : new Vector3(0, FLIGHT.startAltitude, 0);
     this.quaternion = new Quaternion();
@@ -91,14 +93,9 @@ export class AircraftController {
     return this.position.y;
   }
 
-  /**
-   * Roll relative to the horizon: negative means the right wing is down.
-   * Used for the auto-level correction and the banked turn.
-   */
+  /** Roll relative to the horizon. Negative means that the right wing is down. */
   get bankAngle() {
-    _right.copy(LOCAL_RIGHT).applyQuaternion(this.quaternion);
-    _up.copy(LOCAL_UP).applyQuaternion(this.quaternion);
-    return Math.atan2(_right.y, _up.y);
+    return this.#bank;
   }
 
   /** Update only the fields present in `partial`, so systems can share one input. */
@@ -110,6 +107,10 @@ export class AircraftController {
     this.position.set(0, altitude, 0);
     if (position) this.position.copy(position);
     this.quaternion.identity();
+    this.#heading = 0;
+    this.#pitch = 0;
+    this.#bank = 0;
+    this.#turnRate = 0;
     // Keep the interpolation history consistent, or the first rendered frame jumps.
     this.previousPosition.copy(this.position);
     this.previousQuaternion.copy(this.quaternion);
@@ -133,8 +134,6 @@ export class AircraftController {
 
     const { input } = this;
     const scale = this.attributeScale;
-    const agility = scale.agility;
-
     // Throttle eases toward the requested setting.
     const requested = clamp(input.throttle ?? this.throttle, 0, 1);
     this.throttle += (requested - this.throttle) * Math.min(1, FLIGHT.throttleRate * 2 * dt);
@@ -144,42 +143,17 @@ export class AircraftController {
     const targetSpeed = FLIGHT.minSpeed + (ceiling - FLIGHT.minSpeed) * this.throttle;
     this.speed += (targetSpeed - this.speed) * Math.min(1, FLIGHT.speedResponse * dt);
 
-    /*
-     * Body-frame rotation: pitch about X, rudder about Y, roll about Z.
-     *
-     * The rudder is negated. A positive rotation about the local +Y axis swings the
-     * nose to the left, while the control mapping promises that `yaw: 1` is a turn to
-     * the right — measured, not assumed: with the sign the other way, holding E turned
-     * the aircraft the wrong way.
-     */
-    _euler.set(
-      clamp(input.pitch ?? 0, -1, 1) * FLIGHT.pitchRate * agility * dt,
-      -clamp(input.yaw ?? 0, -1, 1) * FLIGHT.yawRate * agility * dt,
-      -clamp(input.roll ?? 0, -1, 1) * FLIGHT.rollRate * agility * dt,
-      'XYZ',
-    );
-    this.quaternion.multiply(_spin.setFromEuler(_euler));
-
-    // Banked turn: a banked aircraft turns, whether or not the rudder is used.
-    const bank = this.bankAngle;
-    const turn = bank * FLIGHT.bankTurnGain * (this.speed / (FLIGHT.maxSpeed * scale.speed));
-    if (Math.abs(turn) > 1e-5) {
-      this.quaternion.premultiply(_worldSpin.setFromAxisAngle(WORLD_UP, turn * dt));
-    }
-
-    // Auto-level: with the stick centred, ease back to wings-level.
-    if (Math.abs(input.roll ?? 0) < 0.05 && Math.abs(bank) > 0.002) {
-      _euler.set(0, 0, clamp(-bank, -1, 1) * FLIGHT.autoLevelRate * dt, 'XYZ');
-      this.quaternion.multiply(_spin.setFromEuler(_euler));
-    }
-
-    this.quaternion.normalize();
-
-    // Integrate the flight path.
+    this.#steer(dt, input, scale.agility);
     _forward.copy(LOCAL_FORWARD).applyQuaternion(this.quaternion);
     this.position.addScaledVector(_forward, this.speed * dt);
+    this.position.y = clamp(this.position.y, BOUNDS.minAltitude, BOUNDS.maxAltitude);
 
-    this.boundary = this.#applyBoundaries(dt, _forward);
+    const radius = radialDistance(this.position.x, this.position.z);
+    if (radius > BOUNDS.hardRadius) {
+      const pull = BOUNDS.hardRadius / radius;
+      this.position.x *= pull;
+      this.position.z *= pull;
+    }
 
     // Fuel: opened throttle burns more, boost burns far more, and a thirsty airframe empties
     // sooner. The rule itself lives in `run/fuel.js`, which is unit tested.
@@ -191,60 +165,39 @@ export class AircraftController {
     this.elapsed += dt;
   }
 
-  /**
-   * Keep the flight inside the play area.
-   *
-   * The floor, the ceiling and the outer wall all work by *turning the aircraft*
-   * rather than teleporting it: an invisible wall that simply stopped it would read
-   * as a bug, whereas a nudge on the nose reads as the edge of the combat area. A
-   * hard clamp is kept as the last resort, and the state is reported so the
-   * interface can warn the player.
-   *
-   * @returns {'clear'|'altitude'|'edge'} which limit, if any, is being pushed against
-   */
-  #applyBoundaries(dt, forward) {
-    let boundary = 'clear';
-    let urgency = 0;
+  #steer(dt, input, agility) {
+    const leftRight = clamp(input.roll ?? 0, -1, 1);
+    const upDown = clamp(input.pitch ?? 0, -1, 1);
+    const rudder = clamp(input.yaw ?? 0, -1, 1);
 
-    const lowUrgency = clamp01(
-      (BOUNDS.minAltitude + BOUNDS.altitudeBand - this.position.y) / BOUNDS.altitudeBand,
-    );
-    const highUrgency = clamp01(
-      (this.position.y - (BOUNDS.maxAltitude - BOUNDS.altitudeBand)) / BOUNDS.altitudeBand,
-    );
-    const altitudeUrgency = Math.max(lowUrgency, highUrgency);
+    const low = clamp01((BOUNDS.minAltitude + BOUNDS.altitudeBand - this.altitude) / BOUNDS.altitudeBand);
+    const high = clamp01((this.altitude - BOUNDS.maxAltitude + BOUNDS.altitudeBand) / BOUNDS.altitudeBand);
+    const altitudeUrgency = Math.max(low, high);
+    const pitchTarget = lerp(upDown * FLIGHT.pitchLimit, (low - high) >= 0
+      ? FLIGHT.recoveryPitch : -FLIGHT.recoveryPitch, altitudeUrgency);
 
-    if (altitudeUrgency > 0) {
-      boundary = 'altitude';
-      urgency = altitudeUrgency;
-      // A positive pitch raises the nose, so the floor pitches up and the ceiling down.
-      const direction = lowUrgency >= highUrgency ? 1 : -1;
-      _euler.set(direction * altitudeUrgency * BOUNDS.correctionRate * dt, 0, 0, 'XYZ');
-      this.quaternion.multiply(_spin.setFromEuler(_euler));
-      this.position.y = clamp(this.position.y, BOUNDS.minAltitude, BOUNDS.maxAltitude);
-    }
+    // Start turning with the input. Banking tracks the input too, so the turn does
+    // not have to wait for the wings to roll, and a reversal never has to unwind a spin.
+    const turnTarget = (leftRight * FLIGHT.turnRate + rudder * FLIGHT.yawRate) * agility;
+    this.#turnRate = damp(this.#turnRate, turnTarget, FLIGHT.turnResponse * agility, dt);
+    this.#bank = damp(this.#bank, -leftRight * FLIGHT.maxBank, FLIGHT.bankResponse * agility, dt);
+    this.#pitch = damp(this.#pitch, pitchTarget, FLIGHT.pitchResponse * agility, dt);
 
     const radius = radialDistance(this.position.x, this.position.z);
-    if (radius > BOUNDS.softRadius) {
-      boundary = 'edge';
-      const edgeUrgency = clamp01((radius - BOUNDS.softRadius) / (BOUNDS.hardRadius - BOUNDS.softRadius));
-      urgency = Math.max(urgency, edgeUrgency);
-
-      // Steer back toward the middle of the area, in proportion to how far out we are.
-      const error = headingError(forward.x, forward.z, -this.position.x / radius, -this.position.z / radius);
-      this.quaternion.premultiply(
-        _worldSpin.setFromAxisAngle(WORLD_UP, clamp(error, -1, 1) * BOUNDS.correctionRate * edgeUrgency * dt),
+    const edgeUrgency = clamp01((radius - BOUNDS.softRadius) / (BOUNDS.hardRadius - BOUNDS.softRadius));
+    let turn = this.#turnRate;
+    if (edgeUrgency > 0) {
+      const error = headingError(
+        Math.sin(this.#heading), -Math.cos(this.#heading), -this.position.x / radius, -this.position.z / radius,
       );
-
-      if (radius > BOUNDS.hardRadius) {
-        const pull = BOUNDS.hardRadius / radius;
-        this.position.x *= pull;
-        this.position.z *= pull;
-      }
+      turn = lerp(turn, -clamp(error, -1, 1) * BOUNDS.correctionRate, edgeUrgency);
     }
 
-    this.boundaryUrgency = urgency;
-    return boundary;
+    this.#heading += turn * dt;
+    // Pitch is relative to the horizon, including during hard banks.
+    this.quaternion.setFromEuler(_euler.set(this.#pitch, -this.#heading, this.#bank, 'YXZ'));
+    this.boundary = edgeUrgency > 0 ? 'edge' : altitudeUrgency > 0 ? 'altitude' : 'clear';
+    this.boundaryUrgency = Math.max(edgeUrgency, altitudeUrgency);
   }
 
   /** A snapshot for the HUD, the results screen and the tests. */
@@ -256,7 +209,7 @@ export class AircraftController {
       distance: this.distance,
       altitude: this.altitude,
       bank: this.bankAngle,
-      pitch: Math.asin(clamp(LOCAL_FORWARD.clone().applyQuaternion(this.quaternion).y, -1, 1)),
+      pitch: this.#pitch,
       radius: radialDistance(this.position.x, this.position.z),
       elapsed: this.elapsed,
       boundary: this.boundary,

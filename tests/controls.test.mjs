@@ -211,7 +211,34 @@ test('the same inputs always produce the same flight', () => {
 });
 
 test('a nimble aircraft banks faster than a heavy one', () => {
-  const heavy = fly(new AircraftController({ attributes: { agility: 2, speed: 5, fuel: 5 } }), 3, { roll: 1 });
-  const nimble = fly(new AircraftController({ attributes: { agility: 10, speed: 5, fuel: 5 } }), 3, { roll: 1 });
+  const heavy = fly(new AircraftController({ attributes: { agility: 2, speed: 5, fuel: 5 } }), 0.2, { roll: 1 });
+  const nimble = fly(new AircraftController({ attributes: { agility: 10, speed: 5, fuel: 5 } }), 0.2, { roll: 1 });
   assert.ok(Math.abs(nimble.bankAngle) > Math.abs(heavy.bankAngle));
+});
+
+test('left and right steer on the first step and a reversal takes less than a tenth of a second', () => {
+  const aircraft = new AircraftController({ attributes: { agility: 7 } });
+  const heading = () => Math.atan2(aircraft.forward.x, -aircraft.forward.z);
+  fly(aircraft, STEP, readControls(['ArrowRight']));
+  assert.ok(heading() > 0);
+  fly(aircraft, 0.3, readControls(['ArrowRight']));
+  fly(aircraft, 0.08, readControls(['ArrowLeft']));
+  const reversed = heading();
+  fly(aircraft, STEP, readControls(['ArrowLeft']));
+  assert.ok(heading() < reversed);
+  fly(aircraft, 0.6, readControls([]));
+  assert.ok(Math.abs(aircraft.bankAngle) < 0.01);
+  const neutral = heading();
+  fly(aircraft, 0.15, readControls([]));
+  assert.ok(Math.abs(heading() - neutral) < 0.01);
+});
+
+test('pitch follows up and down even during a full bank', () => {
+  const aircraft = new AircraftController({});
+  fly(aircraft, 0.2, readControls(['ArrowLeft', 'ArrowUp']));
+  assert.ok(aircraft.altitude > BOUNDS.minAltitude && aircraft.forward.y > 0.35);
+  fly(aircraft, 0.2, readControls(['ArrowLeft', 'ArrowDown']));
+  assert.ok(aircraft.forward.y < -0.35);
+  fly(aircraft, 0.5, readControls([]));
+  assert.ok(Math.abs(aircraft.forward.y) < 0.02);
 });

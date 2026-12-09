@@ -5,26 +5,14 @@ What the run collects, and the rules that keep collecting it fair. The numbers a
 
 ## Coins
 
-Coins are placed as **patterns**, not singles: a line, a shallow arc or a gentle slalom of
-four to seven coins, 46 m apart, centred on a point 560–1500 m ahead of the aircraft.
-The shape is written by `writePattern` in `src/run/pickupLayout.js`, which is pure and unit
-tested — a line really is a line, an arc climbs no more than half a spacing, and a slalom
-never wanders further than one spacing sideways.
+A flight opens with six coins on the current flight path. Later patterns contain
+four to seven coins spaced 44 m apart, with their midpoint 385–625 m ahead. Lines,
+shallow vertical arcs and short slaloms use the same pool. Near the arena edge the
+generator waits for a clear placement. The HUD marks the nearest coin ahead.
 
-Unlike enemies and hazards, coins are allowed to sit **on** the flight line
-(`minLateralOffset: 0`). They are a reward for flying well, not something to dodge, so the
-one thing that would make them unfair — being placed behind you — is exactly what
-`chooseSpawnPoint` rules out.
-
-A whole pattern is placed or none of it is: if the pool cannot fit every coin, the placement
-is skipped and the 3 s cooldown tries again. A line that stops halfway reads as a bug.
-
-**A coin is collected once.** Two things make that structural rather than careful:
-
-1. collecting a coin releases it *in the same call* that reports the credit, so the code
-   that credits the run and the code that finds the next overlap cannot disagree;
-2. a released coin is inactive before the loop's next iteration, so a second test in the
-   same step cannot find it, and its slot cannot come back until the pool hands it out.
+A coin can be collected within its 23 m radius plus the aircraft's 6 m pickup reach.
+The rendered coin faces the camera. Collection releases the coin before adding it
+to the flight total, which prevents a second credit.
 
 The unit tests check both halves, and the acceptance suite flies an aircraft through a coin
 and then offers the same coin twice in one step.
@@ -52,7 +40,7 @@ The HUD shows a bar and a percentage, which turn amber below 25% (`RUN.fuel.lowW
 and the warning line says *Fuel low — find a canister*.
 
 Canisters put back 25% of a tank each and arrive every 13 s from 14 s into a run, placed
-700–2200 m ahead. They are the only pickup that can save a run rather than improve it, so
+480–960 m ahead. They are the only pickup that can save a run rather than improve it, so
 they are placed no more than 170 m off the line.
 
 ## Power-ups
@@ -110,7 +98,7 @@ Canisters and orbs are cloned merged meshes: an orb is two draw calls (a lit sha
 additive halo). Collection flashes borrow the fight's impact pool rather than owning one.
 
 Both canisters and orbs also carry a **beacon**: a soft column of their own colour standing
-110 m above them. They are spawned up to 2.2 km away, where a seven-metre canister is a few
+110 m above them. They are spawned up to 1 km away, where a seven-metre canister is a few
 pixels wide, and a coloured column is the cheapest thing that reads at that distance. It is
 blended normally rather than additively — additive against a bright sky washes out to white
 and loses the colour that says *fuel* or *heavy rounds*.

@@ -125,6 +125,50 @@
   box-shadow: 36px 0 0 rgba(216, 253, 113, 0.75);
 }
 
+/* Mark the next coin without filling the flight view with labels. */
+.hud-coin-guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  color: #ffe08a;
+  pointer-events: none;
+}
+
+.hud-coin-guide::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(24, 16, 4, 0.55);
+}
+
+.hud-coin-guide.is-edge::before {
+  inset: 5px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: rotate(calc(var(--guide-angle) + 45deg));
+}
+
+.hud-coin-guide span {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(22, 17, 9, 0.82);
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* A red edge on the frame while the hull is low. */
 .hud.is-critical .hud-damage {
   opacity: 1;

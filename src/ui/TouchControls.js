@@ -181,6 +181,7 @@ export class TouchControls {
     this.#base.style.top = `${event.clientY}px`;
     this.#base.classList.add('is-active');
     capturePointer(this.#zone, event.pointerId);
+    this.#emit();
   };
 
   #onStickMove = (event) => {
@@ -190,7 +191,7 @@ export class TouchControls {
     const dx = event.clientX - this.#origin.x;
     const dy = event.clientY - this.#origin.y;
 
-    // Drag up to climb, right to roll right. The dead zone stops a resting thumb
+    // Drag up to climb, right to turn right. The dead zone stops a resting thumb
     // steering, and travel is capped at full deflection.
     this.#axes.roll = applyDeadZone(clamp(dx / TOUCH.stickTravel, -1, 1));
     this.#axes.pitch = applyDeadZone(clamp(-dy / TOUCH.stickTravel, -1, 1));

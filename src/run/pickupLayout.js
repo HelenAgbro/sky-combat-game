@@ -45,12 +45,12 @@ export function writePattern(kind, count, spacing, out) {
       // A shallow hill: up, over, and back down. The rise is a fraction of the spacing so
       // the whole arc stays flyable at cruise speed rather than being a wall.
       const t = n > 1 ? i / (n - 1) : 0.5;
-      vertical = Math.sin(t * Math.PI) * step * 0.55;
+      vertical = Math.sin(t * Math.PI) * step * 0.34;
     } else if (kind === 'slalom') {
       // One full gentle S over the length of the run, staying within one spacing either
       // side so it cannot wander out of the area it was placed in.
       const t = n > 1 ? i / (n - 1) : 0.5;
-      lateral = Math.sin(t * Math.PI * 2) * step * 0.9;
+      lateral = Math.sin(t * Math.PI * 2) * step * 0.5;
     }
 
     const offset = i * 3;

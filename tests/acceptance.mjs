@@ -21,7 +21,8 @@
  *  13. renderer cleanup stops the loop and releases its resources without throwing;
  *  14. a flight funds an aircraft and weapon purchase, and its loadout survives reload;
  *  15. the distance route, audio startup, mute and pause hold;
- *  16. start.ng profile, authenticated score and public rankings.
+ *  16. start.ng profile, authenticated score and public rankings;
+ *  17. short steering taps and collecting a natural opening coin trail.
  *
  * This is not decoration. Check 1 caught the wingtips leaving the frame on a phone while
  * the camera offset was a fixed distance; check 8 is what would catch a scene that leaks
@@ -1270,7 +1271,7 @@ async function main() {
       game.combat.enemies.releaseAll();
       game.combat.obstacles.releaseAll();
       game.pickups.releaseAll();
-      game.run.addCoins(7);
+      const expectedCoins = game.run.addCoins(7);
       game.run.activatePowerup('boost', 30); // an effect that must not outlive the run
       player.distance = 4321;
       player.fuel = 0.0001;
@@ -1307,6 +1308,7 @@ async function main() {
         distance: stopped.distance,
         elapsed: stopped.elapsed,
         coins: reported.coins,
+        expectedCoins,
         kills: reported.kills,
         bestDistance: later.bestDistance,
         newBest: later.newBest,
@@ -1472,8 +1474,8 @@ async function main() {
         `the distance kept climbing after the run ended (${ending.distance} -> ${ending.coasted})`,
       );
     }
-    if (ending.coins !== 7) problems.push(`the summary counted ${ending.coins} coins, not 7`);
-    if (ending.shownCoins !== '7') problems.push(`the panel showed ${ending.shownCoins} coins`);
+    if (ending.coins !== ending.expectedCoins) problems.push('the summary did not preserve the coins earned');
+    if (ending.shownCoins !== String(ending.expectedCoins)) problems.push(`the panel showed ${ending.shownCoins} coins`);
     if (ending.boost !== 1) problems.push('the speed boost survived the end of the run');
     if (ending.pauseAfter) problems.push('a finished run could still be paused');
     if (ending.stopped.enemies !== ending.later.enemies) {
@@ -1884,6 +1886,44 @@ async function main() {
     await offline.waitForFunction(() => document.querySelector('.leaderboard-status')?.textContent === 'No ranked flights yet.');
     if (await offline.locator('iframe').count() !== 0) problems.push('offline play opened the identity bridge');
     await offline.close();
+
+    // ---------------------------------------------------------------- steering and pickup tuning
+    console.log('\n17. Do short steering taps move the jet, and can a player collect the opening trail?');
+    const arcade = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await arcade.goto(`${base}/?touch`, { waitUntil: 'load' });
+    await arcade.waitForFunction(() => window.__sky?.ready);
+    await arcade.click('.menu [data-action="start"]');
+    await arcade.waitForSelector('.hud-coin-guide:not([hidden])', { timeout: 4000 });
+    await arcade.waitForFunction(() => window.__sky.telemetry().coins >= 4, null, { timeout: 7500 });
+    const openingCoins = await arcade.evaluate(() => window.__sky.telemetry().coins);
+
+    const heading = () => arcade.evaluate(() => {
+      const direction = window.__sky.game.aircraft.controller.forward;
+      return Math.atan2(direction.x, -direction.z);
+    });
+    const neutral = await heading();
+    await arcade.keyboard.down('ArrowRight');
+    await arcade.waitForTimeout(145);
+    const turnedRight = await heading();
+    await arcade.keyboard.up('ArrowRight');
+    await arcade.keyboard.down('ArrowLeft');
+    await arcade.waitForTimeout(170);
+    const turnedLeft = await heading();
+    await arcade.keyboard.up('ArrowLeft');
+    await arcade.keyboard.down('ArrowUp');
+    await arcade.waitForTimeout(140);
+    const climbed = await arcade.evaluate(() => window.__sky.telemetry().pitch);
+    await arcade.keyboard.up('ArrowUp');
+    await arcade.keyboard.down('ArrowDown');
+    await arcade.waitForTimeout(175);
+    const dived = await arcade.evaluate(() => window.__sky.telemetry().pitch);
+    await arcade.keyboard.up('ArrowDown');
+    if (turnedRight < neutral + 0.05 || turnedLeft > turnedRight - 0.03) {
+      problems.push('short right and left inputs did not change the jet heading quickly');
+    }
+    if (climbed < 0.2 || dived > -0.15) problems.push('short up and down inputs did not reverse pitch quickly');
+    console.log(`   collected ${openingCoins} coins without steering; brief taps turned, reversed, climbed and dived`);
+    await arcade.close();
 
     console.log(`\n${problems.length === 0 ? 'ALL CHECKS PASSED' : `${problems.length} PROBLEM(S):`}`);
     for (const problem of problems) console.log(`   - ${problem}`);

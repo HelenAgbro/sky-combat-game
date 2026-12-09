@@ -33,16 +33,16 @@ export const FLIGHT = {
   boostSpeed: 215,
   throttleRate: 0.6,
   speedResponse: 1.4,
-  pitchRate: 0.9,
-  rollRate: 2.3,
-  yawRate: 0.34,
-  /** Max pitch attitude before the model stops rotating, to keep the arcade feel. */
-  pitchLimit: 1.25,
-  /** How strongly the aircraft rolls itself back to level when there is no roll input. */
-  autoLevelRate: 0.5,
-  /** Banked turns: yaw rate added in proportion to the bank angle. */
-  bankTurnGain: 0.42,
-  maxBank: 1.15,
+  /** Damping rates for commanded turn, pitch and visible bank. */
+  turnResponse: 14,
+  pitchResponse: 11,
+  bankResponse: 12,
+  turnRate: 1.15,
+  yawRate: 0.3,
+  pitchLimit: 0.62,
+  maxBank: 0.84,
+  /** Nose angle the boundary assist targets at the floor or ceiling. */
+  recoveryPitch: 0.32,
   boostMultiplier: 1.28,
   /** Fuel burn per second at full throttle, as a fraction of a full tank. */
   fuelBurnPerSecond: 0.009,
@@ -55,9 +55,9 @@ export const FLIGHT = {
 export const CAMERA = {
   /** Behind and above a 15 m aircraft, far enough back to read its whole shape. */
   offset: { x: 0, y: 5, z: 21 },
-  lookAhead: 18,
-  positionDamping: 9,
-  rotationDamping: 7,
+  lookAhead: 15,
+  positionDamping: 17,
+  rotationDamping: 15,
   /**
    * Horizontal radius of the aircraft that must stay in frame, and the margin kept
    * around it. A portrait frame is narrow horizontally, so the camera pulls back
@@ -67,8 +67,8 @@ export const CAMERA = {
   fitRadius: 8.5,
   fitMargin: 1.15,
   /** How much of the aircraft's roll the camera copies, and the most it will ever roll. */
-  rollFollow: 0.4,
-  maxRoll: 0.5,
+  rollFollow: 0.22,
+  maxRoll: 0.25,
   fovSpeedGain: 0.1,
   maxShake: 0.35,
 };
@@ -105,9 +105,9 @@ export const TOUCH = {
   /** Fraction of the viewport width used as the steering zone. */
   stickZoneWidth: 0.5,
   /** Ignore stick movement below this fraction of full travel, so a resting thumb is still. */
-  deadZone: 0.14,
+  deadZone: 0.08,
   /** Stick travel in pixels for full deflection. */
-  stickTravel: 58,
+  stickTravel: 44,
 };
 
 /** The gentle scripted flight used for the menu backdrop until the player takes over. */
@@ -266,27 +266,26 @@ export const RUN = {
   coins: {
     /** Pennies are pooled too, so there is a hard ceiling on what is on screen. */
     capacity: 48,
-    firstSpawn: 3.5,
+    firstSpawn: 0.8,
+    openingCount: 6,
+    openingDistance: 365,
     /** Seconds between patterns. */
-    interval: 3,
+    interval: 3.5,
     /** A pattern is a short line of coins rather than a single one. */
     patterns: ['line', 'arc', 'slalom'],
     /** How many coins one pattern holds, inclusive range. */
     perPattern: [4, 7],
     /** Metres between coins along the pattern. */
-    spacing: 46,
+    spacing: 44,
     /** Where the middle of the pattern is placed, ahead of the player. */
-    minSpawnDistance: 560,
-    maxSpawnDistance: 1500,
-    /** Coins may sit exactly on the flight line: that is the point of them. */
-    minLateralOffset: 0,
-    maxLateralOffset: 230,
+    minSpawnDistance: 385,
+    maxSpawnDistance: 625,
+    maxLateralOffset: 68,
     /** Altitude relative to the player, as a signed band. */
-    signedAltitude: true,
-    minAltitudeOffset: -70,
-    maxAltitudeOffset: 90,
-    /** Collection radius, in metres. Generous: missing one at 150 m/s is not a skill test. */
-    radius: 10,
+    minAltitudeOffset: -36,
+    maxAltitudeOffset: 36,
+    /** Collection radius in metres, before adding the aircraft’s pickup reach. */
+    radius: 23,
     /** Coins a single one is worth. */
     value: 1,
     /** Seconds a coin survives before it is recycled. */
@@ -298,14 +297,14 @@ export const RUN = {
     capacity: 8,
     firstSpawn: 14,
     interval: 13,
-    minSpawnDistance: 700,
-    maxSpawnDistance: 2200,
+    minSpawnDistance: 480,
+    maxSpawnDistance: 960,
     minLateralOffset: 0,
-    maxLateralOffset: 170,
+    maxLateralOffset: 88,
     signedAltitude: true,
-    minAltitudeOffset: -60,
-    maxAltitudeOffset: 80,
-    radius: 13,
+    minAltitudeOffset: -48,
+    maxAltitudeOffset: 48,
+    radius: 22,
     /** What one canister puts back, as a fraction of a full tank. */
     amount: 0.25,
     /** Below this fraction the HUD turns amber and warns. */
@@ -318,14 +317,14 @@ export const RUN = {
     capacity: 6,
     firstSpawn: 20,
     interval: 24,
-    minSpawnDistance: 650,
-    maxSpawnDistance: 2000,
+    minSpawnDistance: 500,
+    maxSpawnDistance: 1000,
     minLateralOffset: 0,
-    maxLateralOffset: 200,
+    maxLateralOffset: 92,
     signedAltitude: true,
-    minAltitudeOffset: -50,
-    maxAltitudeOffset: 80,
-    radius: 15,
+    minAltitudeOffset: -48,
+    maxAltitudeOffset: 48,
+    radius: 24,
     lifespan: 45,
     /** How long each effect lasts, in seconds. */
     duration: { boost: 12, special: 10 },

@@ -19,6 +19,8 @@ export class HUD {
   #fields;
   #warning;
   #reticle;
+  #coinGuide;
+  #coinGuideText;
   #damage;
   #fuelBar;
   #fuelFill;
@@ -54,6 +56,9 @@ export class HUD {
       <p class="hud-warning" data-role="warning" role="status" hidden></p>
       </div>
       <div class="hud-reticle" data-role="reticle" aria-hidden="true"></div>
+      <div class="hud-coin-guide" data-role="coin-guide" aria-hidden="true" hidden>
+        <span></span>
+      </div>
       <div class="hud-damage" data-role="damage" aria-hidden="true"></div>
       ${showKeyHint ? '<p class="hud-hint">W A S D or arrows to fly · Shift to boost · Space to fire · P to pause</p>' : ''}
     `;
@@ -70,6 +75,8 @@ export class HUD {
     };
     this.#warning = this.#element.querySelector('[data-role="warning"]');
     this.#reticle = this.#element.querySelector('[data-role="reticle"]');
+    this.#coinGuide = this.#element.querySelector('[data-role="coin-guide"]');
+    this.#coinGuideText = this.#coinGuide.querySelector('span');
     this.#damage = this.#element.querySelector('[data-role="damage"]');
     this.#fuelBar = this.#element.querySelector('[data-role="fuel"]');
     this.#fuelFill = this.#element.querySelector('[data-role="fuel-fill"]');
@@ -121,6 +128,7 @@ export class HUD {
     this.#updateFuel(telemetry.fuel ?? 1);
     this.#updatePowers(telemetry.powerups);
     this.#updateReticle(telemetry.reticle);
+    this.#updateCoinGuide(telemetry.coinGuide);
 
     const warning = this.#warningText(telemetry, hull);
     if (this.#last.warning !== warning) {
@@ -257,6 +265,31 @@ export class HUD {
     this.#last.reticleY = reticle.y;
     this.#reticle.style.left = `${reticle.x}%`;
     this.#reticle.style.top = `${reticle.y}%`;
+  }
+
+  #updateCoinGuide(guide) {
+    const hidden = !guide;
+    if (this.#coinGuide.hidden !== hidden) this.#coinGuide.hidden = hidden;
+    if (!guide) return;
+    const x = Math.round(guide.x * 10) / 10;
+    const y = Math.round(guide.y * 10) / 10;
+    if (x !== this.#last.coinX || y !== this.#last.coinY) {
+      this.#last.coinX = x;
+      this.#last.coinY = y;
+      this.#coinGuide.style.left = `${x}%`;
+      this.#coinGuide.style.top = `${y}%`;
+    }
+    const angle = guide.edge ? Math.round(guide.angle) : null;
+    if (angle !== this.#last.coinAngle) {
+      this.#last.coinAngle = angle;
+      this.#coinGuide.classList.toggle('is-edge', guide.edge);
+      this.#coinGuide.style.setProperty('--guide-angle', `${angle ?? 0}deg`);
+    }
+    const distance = Math.round(guide.distance / 5) * 5;
+    if (distance !== this.#last.coinDistance) {
+      this.#last.coinDistance = distance;
+      this.#coinGuideText.textContent = `${distance} m`;
+    }
   }
 
   /** What, if anything, the player needs to be told about. */

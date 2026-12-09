@@ -41,19 +41,19 @@ import { spheresOverlap } from '../combat/collisions.js';
 import { chooseSpawnPoint } from '../combat/spawn.js';
 import { POWERUP_IDS, getPowerup } from '../data/powerups.js';
 import { BOUNDS, RUN } from '../game/config.js';
-import { clamp, createSeededRandom, radialDistance } from '../game/math.js';
+import { clamp, createSeededRandom, lerp, radialDistance } from '../game/math.js';
 import { MAX_PATTERN_COINS, choosePattern, writePattern } from './pickupLayout.js';
 
 /** How big the aircraft is treated as, for collection. Wings count. */
 export const PICKUP_PLAYER_RADIUS = 6;
 
 /** Visual radius of a coin, in metres. Larger than a real coin, so it reads at distance. */
-const COIN_RADIUS = 3.2;
+const COIN_RADIUS = 5;
 
 /**
  * Height of the beacon over a fuel canister or a power-up, in metres.
  *
- * They are spawned up to 2.2 km ahead, where a seven-metre canister is a few pixels wide.
+ * They are spawned up to 1 km ahead, where a seven-metre canister is a few pixels wide.
  * A beam is the cheapest thing that reads at that distance, and it is a cue players already
  * know: something is there, fly through it.
  */
@@ -100,6 +100,8 @@ export class Pickups {
 
   /* Placement. */
   #centre = new Vector3();
+  #openingTrail = true;
+  #coinPositions = Array.from({ length: MAX_PATTERN_COINS }, () => new Vector3());
   #pattern = new Float32Array(MAX_PATTERN_COINS * 3);
   #choice = { kind: 'line', count: 0 };
   #timers = { coins: 0, fuel: 0, power: 0 };
@@ -130,8 +132,8 @@ export class Pickups {
     coinGeometry.rotateX(Math.PI / 2);
     const coinMaterial = new MeshStandardMaterial({
       color: new Color('#e9b949'),
-      emissive: new Color('#7a4f08'),
-      emissiveIntensity: 1.4,
+      emissive: new Color('#b17312'),
+      emissiveIntensity: 1.8,
       metalness: 0.85,
       roughness: 0.28,
       envMapIntensity: 1.1,
@@ -147,7 +149,7 @@ export class Pickups {
 
     this.#coins = new Pool({
       capacity: coinCapacity,
-      create: () => ({ position: new Vector3(), age: 0, roll: 0, phase: 0 }),
+      create: () => ({ position: new Vector3(), age: 0, roll: 0 }),
     });
 
     /* ----------------------------------------------------------------- fuel */
@@ -253,6 +255,7 @@ export class Pickups {
     for (let i = this.#fuel.active.length - 1; i >= 0; i -= 1) this.releaseFuel(this.#fuel.active[i]);
     for (let i = this.#power.active.length - 1; i >= 0; i -= 1) this.releasePower(this.#power.active[i]);
 
+    this.#openingTrail = true;
     this.#timers.coins = this.#config.coins.firstSpawn;
     this.#timers.fuel = this.#config.fuel.firstSpawn;
     this.#timers.power = this.#config.powerups.firstSpawn;
@@ -435,39 +438,58 @@ export class Pickups {
    */
   spawnCoins(player) {
     const { coins } = this.#config;
-    const { kind, count } = choosePattern(this.#random, coins, this.#choice);
-    const n = Math.min(count, MAX_PATTERN_COINS);
+    const opening = this.#openingTrail && coins.openingCount > 0;
+    const choice = opening ? null : choosePattern(this.#random, coins, this.#choice);
+    const n = Math.min(choice?.count ?? coins.openingCount, MAX_PATTERN_COINS);
 
     if (this.#coins.activeCount + n > this.#coins.capacity) return 0;
 
-    chooseSpawnPoint(this.#random, player, coins, this.#centre);
-    writePattern(kind, n, coins.spacing, this.#pattern);
-
     _forward.copy(player.forward);
-    _right.copy(player.right);
+    _right.set(-_forward.z, 0, _forward.x).normalize();
+    const ahead = opening ? coins.openingDistance : lerp(coins.minSpawnDistance, coins.maxSpawnDistance, this.#random());
+    const side = opening ? 0 : lerp(-coins.maxLateralOffset, coins.maxLateralOffset, this.#random());
+    const height = opening ? 0 : lerp(coins.minAltitudeOffset, coins.maxAltitudeOffset, this.#random());
+    this.#centre.copy(player.position).addScaledVector(_forward, ahead).addScaledVector(_right, side);
+    this.#centre.y += height;
 
-    let placed = 0;
+    writePattern(choice?.kind ?? 'line', n, coins.spacing, this.#pattern);
     for (let i = 0; i < n; i += 1) {
-      const coin = this.#coins.acquire();
-      if (!coin) break;
-
       const offset = i * 3;
-      _position
-        .copy(this.#centre)
+      const point = this.#coinPositions[i].copy(this.#centre)
         .addScaledVector(_forward, this.#pattern[offset])
         .addScaledVector(_right, this.#pattern[offset + 1]);
-      _position.y += this.#pattern[offset + 2];
-      keepInside(_position);
-
-      coin.position.copy(_position);
-      coin.age = 0;
-      coin.roll = this.#random() * Math.PI * 2;
-      coin.phase = this.#random() * Math.PI * 2;
-      placed += 1;
+      point.y = clamp(point.y + this.#pattern[offset + 2], BOUNDS.minAltitude + 20, BOUNDS.maxAltitude - 20);
+      // Wait for a clear route near the wall rather than squeezing a trail into one spot.
+      if (radialDistance(point.x, point.z) > BOUNDS.softRadius) return 0;
     }
 
-    this.#spawned.coins += placed;
-    return placed;
+    for (let i = 0; i < n; i += 1) {
+      const coin = this.#coins.acquire();
+      coin.position.copy(this.#coinPositions[i]);
+      coin.age = 0;
+      coin.roll = this.#random() * Math.PI * 2;
+    }
+
+    this.#openingTrail = false;
+    this.#spawned.coins += n;
+    return n;
+  }
+
+  /** Closest coin in the current forward half of the sky. */
+  nextCoin(position, forward) {
+    const coins = this.#coins.active;
+    let closest = null;
+    let nearestSquared = 850 ** 2;
+    for (const coin of coins) {
+      _scratch.subVectors(coin.position, position);
+      if (_scratch.dot(forward) <= 8) continue;
+      const squared = _scratch.lengthSq();
+      if (squared < nearestSquared) {
+        closest = coin.position;
+        nearestSquared = squared;
+      }
+    }
+    return closest;
   }
 
   /** One canister, in the air ahead. */
@@ -542,36 +564,37 @@ export class Pickups {
       this.spawnPower(player);
     }
 
-    this.#ageCoins(dt, player);
-    this.#ageFuel(dt, player);
-    this.#agePower(dt, player);
+    const forward = player.forward;
+    this.#ageCoins(dt, player.position, forward);
+    this.#ageFuel(dt, player.position, forward);
+    this.#agePower(dt, player.position, forward);
   }
 
   /** Recycled when it is old, far away, or behind the aircraft. */
-  #isGone(item, player, lifespan) {
+  #isGone(item, position, forward, lifespan) {
     if (item.age > lifespan) return true;
 
-    const dx = item.position.x - player.position.x;
-    const dz = item.position.z - player.position.z;
-    const dy = item.position.y - player.position.y;
+    const dx = item.position.x - position.x;
+    const dz = item.position.z - position.z;
+    const dy = item.position.y - position.y;
     const { despawnBehind, despawnRange } = this.#config;
 
     if (dx * dx + dy * dy + dz * dz > despawnRange * despawnRange) return true;
-    return dx * player.forward.x + dz * player.forward.z < -despawnBehind;
+    return dx * forward.x + dz * forward.z < -despawnBehind;
   }
 
-  #ageCoins(dt, player) {
+  #ageCoins(dt, position, forward) {
     const lifespan = this.#config.coins.lifespan;
     this.#coins.forEachActive((coin) => {
       coin.age += dt;
       coin.roll += dt * 1.9;
-      if (this.#isGone(coin, player, lifespan)) this.#coins.release(coin);
+      if (this.#isGone(coin, position, forward, lifespan)) this.#coins.release(coin);
     });
     // The instance matrices are written once per frame by `updateVisuals`, so nothing is
     // written here: a coin recycled in a step is hidden by the next frame's write.
   }
 
-  #ageFuel(dt, player) {
+  #ageFuel(dt, position, forward) {
     const lifespan = this.#config.fuel.lifespan;
     this.#fuel.forEachActive((canister) => {
       canister.age += dt;
@@ -584,11 +607,11 @@ export class Pickups {
       );
       canister.model.rotation.y += dt * 0.5;
       canister.model.rotation.z = Math.sin(canister.age * 0.8 + canister.phase) * 0.12;
-      if (this.#isGone(canister, player, lifespan)) this.releaseFuel(canister);
+      if (this.#isGone(canister, position, forward, lifespan)) this.releaseFuel(canister);
     });
   }
 
-  #agePower(dt, player) {
+  #agePower(dt, position, forward) {
     const lifespan = this.#config.powerups.lifespan;
     this.#power.forEachActive((orb) => {
       orb.age += dt;
@@ -602,7 +625,7 @@ export class Pickups {
       // beam over instead of spinning the orb.
       // A slow pulse, so an orb reads as something switched on rather than as a rock.
       orb.haloMaterial.opacity = 0.12 + Math.sin(orb.age * 2.2 + orb.phase) * 0.06;
-      if (this.#isGone(orb, player, lifespan)) this.releasePower(orb);
+      if (this.#isGone(orb, position, forward, lifespan)) this.releasePower(orb);
     });
   }
 
@@ -684,25 +707,18 @@ export class Pickups {
    * reset — the roll is the only thing applied, which is harmless because nothing is drawn.
    */
   #writeCoinMatrices(camera) {
-    const items = this.#coins.items;
-    for (let i = 0; i < items.length; i += 1) {
-      const coin = items[i];
-      if (!coin.active) {
-        this.#dummy.scale.set(0, 0, 0);
-        this.#dummy.updateMatrix();
-        this.#coinMesh.setMatrixAt(i, this.#dummy.matrix);
-        continue;
-      }
-
+    const active = this.#coins.active;
+    this.#coinMesh.count = active.length;
+    for (let i = 0; i < active.length; i += 1) {
+      const coin = active[i];
       this.#dummy.position.copy(coin.position);
       if (camera) this.#dummy.quaternion.copy(camera.quaternion);
       else this.#dummy.quaternion.identity();
       this.#dummy.quaternion.multiply(_roll.setFromAxisAngle(VIEW_AXIS, coin.roll));
-      this.#dummy.scale.set(1, 1, 1);
       this.#dummy.updateMatrix();
       this.#coinMesh.setMatrixAt(i, this.#dummy.matrix);
     }
-    this.#coinMesh.instanceMatrix.needsUpdate = true;
+    if (active.length > 0) this.#coinMesh.instanceMatrix.needsUpdate = true;
   }
 
   /**

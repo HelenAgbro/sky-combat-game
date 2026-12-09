@@ -22,7 +22,7 @@ bank coins for the hangar and weapon shop.
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Climb / dive | `W` / `S` or `↑` / `↓` | Drag the stick up / down |
-| Roll and turn | `A` / `D` or `←` / `→` | Drag the stick left / right |
+| Turn left / right | `A` / `D` or `←` / `→` | Drag the stick left / right |
 | Rudder (fine aiming) | `Q` / `E` | — |
 | Fire | `Space` | Fire button |
 | Boost | `Shift` | Boost button |
@@ -31,8 +31,9 @@ bank coins for the hangar and weapon shop.
 Use **Sound** in the main menu or pause screen to mute the game. The preference is saved in this browser.
 
 The throttle is automatic: the aircraft holds a cruise setting and `Shift` is the
-afterburner. Banking is what turns the aircraft — there is no separate turn key — and
-the aircraft levels itself when you let go of the stick.
+afterburner. Left and right start a turn immediately and bank the jet with it.
+Climb and dive follow the horizon even in a bank. Brief taps make small corrections.
+Releasing the controls levels the aircraft on its new heading.
 
 The on-screen controls appear automatically on a coarse-pointer device, or when the
 page is opened with `?touch`. On a laptop with a touchscreen they appear the first time
@@ -75,10 +76,9 @@ event structurally impossible.
 
 What the run collects, all of it pooled on the same recycled-grid principle as the fight.
 
-- **Coins** arrive in patterns — a line, a shallow arc, a slalom of four to seven, 46 m
-  apart — centred ahead of the aircraft and allowed to sit *on* the flight line, because
-  they are a reward rather than something to dodge. A coin is released in the same call that
-  credits it, so collecting one twice is structurally impossible rather than merely unlikely.
+- **Coins** start with a straight trail of six ahead of the aircraft. Later trails
+  come in lines, short arcs and shallow slaloms. The gold marker shows the nearest
+  coin ahead and points toward it when it reaches the edge of the view.
 - **Fuel** burns faster with the throttle open and far faster on boost: a full tank is about
   111 s at full throttle and 247 s at idle. It is clamped to `0…1` in both directions, shown
   as a bar that turns amber below a quarter, and an empty tank ends the run — calling the
@@ -90,7 +90,7 @@ What the run collects, all of it pooled on the same recycled-grid principle as t
   chip only ever reads the state.
 
 Both canisters and orbs stand under a coloured beacon, so they can be found from the far end
-of their 2.2 km spawn range: amber for fuel, the power-up's own colour for an orb.
+of their roughly 1 km spawn range: amber for fuel, the power-up's own colour for an orb.
 
 Every fixed step the game sets the aircraft and the gun to match the power-up clocks, instead
 of switching effects on from one event and off from another — so a missed event cannot leave
@@ -214,16 +214,16 @@ the result.
 ## Testing
 
 ```bash
-npm run test:unit         # 128 unit tests: flight model, state machine, quality tiers,
+npm run test:unit         # 132 unit tests: flight model, state machine, quality tiers,
                           # cloud and island layout, zone blending, collisions, the distance
                           # ramp, spawn placement, enemy patterns, the object pool, fuel, the
                           # power-up clocks, coin patterns, pickups, the odometer, the local
                           # record, assets, data
 npm run smoke             # opens dist/ in headless Chrome, flies, screenshots, fails on errors
-npm run test:acceptance   # 16 browser checks: framing at six viewport shapes, resize, the WebGL
+npm run test:acceptance   # 17 browser checks: framing at six viewport shapes, resize, the WebGL
                           # failure path, keyboard and touch, pause, smoothness, the scene's
                           # resource budget, a full zone transition, the fight, coins/fuel/
-                          # power-ups, replay, purchases, scenery, audio and mocked start.ng integration
+                          # power-ups, replay, purchases, scenery, audio, rankings and short steering taps
 npm test                  # all three
 ```
 
