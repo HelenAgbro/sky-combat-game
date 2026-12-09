@@ -22,6 +22,7 @@ import {
   MeshStandardMaterial,
   SRGBColorSpace,
 } from 'three';
+import { BOUNDS } from '../game/config.js';
 import { createSeededRandom, shortestAngle } from '../game/math.js';
 import { ISLAND_FIELD, cellOf, islandsAround } from './islandLayout.js';
 import { sceneryFor } from './scenery.js';
@@ -60,6 +61,7 @@ export function buildTerrainGeometry(random, kind) {
     height,
     radius,
     fullness,
+    terrace = 0,
     taper,
     peaks,
     peakSpread,
@@ -105,7 +107,8 @@ export function buildTerrainGeometry(random, kind) {
       ridge = 0.5 + 0.5 * nearest;
     }
 
-    const dome = Math.cos((t * Math.PI) / 2) ** fullness;
+    const slope = terrace > 0 ? Math.max(0, (t - terrace) / (1 - terrace)) : t;
+    const dome = Math.cos((slope * Math.PI) / 2) ** fullness;
     // `t ** 8` only bites on the outermost ring, so just the shoreline sinks.
     const y = height * dome * edge * ridge * summit * (1 - taper * t) - sink * t ** 8;
     const radial = radius * t * (1 + 0.2 * Math.sin(angle * 2 + basePhase));
@@ -157,7 +160,7 @@ export class Terrain {
   #pool = [];
   /** Preallocated output for `islandsAround`: the layout module never allocates. */
   #wanted;
-  #field;
+  #field = { ...ISLAND_FIELD };
   #cell = { cx: NaN, cz: NaN };
   #placed = 0;
   /** Which terrain kind the shapes were built for. */
@@ -210,6 +213,9 @@ export class Terrain {
   #buildShapes(zone, count) {
     const { terrain, terrainId } = sceneryFor(zone);
     this.#terrainId = terrainId;
+    this.#field.reach = terrain.outsideFlightArea ? 3 : ISLAND_FIELD.reach;
+    this.#field.clearRadius = terrain.outsideFlightArea ? BOUNDS.hardRadius + 80 : 0;
+    this.#field.landRadius = terrain.radius * 1.2 * Math.max(1, terrain.squash[1]);
 
     for (const shape of this.#shapes) shape.dispose();
     this.#shapes.length = 0;
@@ -239,7 +245,8 @@ export class Terrain {
     const palette = zone.terrain ?? {};
     this.#material.color.set(palette.color ?? '#ffffff');
 
-    if (sceneryFor(zone).terrainId !== this.#terrainId) {
+    const kindChanged = (zone.scenery?.terrain ?? 'islands') !== this.#terrainId;
+    if (kindChanged) {
       this.#buildShapes(zone, this.#pool.length);
       // The pool's meshes are shared, so they have to be re-pointed at the new shapes.
       const shapes = this.#shapes.length;
@@ -252,15 +259,14 @@ export class Terrain {
       }
     }
 
-    this.#field = {
-      ...ISLAND_FIELD,
-      density: palette.density ?? ISLAND_FIELD.density,
-      seed: ISLAND_FIELD.seed + (palette.seedOffset ?? 0),
-    };
-
-    // Forget which cell we are in, so the next update re-places the whole pool.
-    this.#cell.cx = NaN;
-    this.#cell.cz = NaN;
+    const density = this.#shapes.length ? palette.density ?? ISLAND_FIELD.density : 0;
+    const seed = ISLAND_FIELD.seed + (palette.seedOffset ?? 0);
+    if (kindChanged || density !== this.#field.density || seed !== this.#field.seed) {
+      this.#field.density = density;
+      this.#field.seed = seed;
+      this.#cell.cx = NaN;
+      this.#cell.cz = NaN;
+    }
   }
 
   /**

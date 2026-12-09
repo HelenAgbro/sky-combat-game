@@ -105,12 +105,23 @@ export class TouchControls {
     };
   }
 
-  show() {
+  show(paused = false) {
     this.#element.classList.add('is-visible');
+    this.#element.classList.toggle('is-paused', paused);
+    this.#pauseButton.setAttribute('aria-label', paused ? 'Resume flight' : 'Pause flight');
+    if (paused) this.#clearFlightInput();
   }
 
   hide() {
     this.#element.classList.remove('is-visible');
+    this.#clearFlightInput();
+  }
+
+  #clearFlightInput() {
+    this.#fire = false;
+    this.#boost = false;
+    for (const button of this.#buttons.values()) button.classList.remove('is-pressed');
+    this.#resetStick();
   }
 
   attach() {
@@ -140,7 +151,15 @@ export class TouchControls {
   }
 
   #emit() {
-    this.#onChange?.(this.read());
+    // Idle touch controls leave the keyboard available on hybrid devices.
+    const state = {};
+    if (this.#stickPointer !== null) {
+      state.pitch = this.#axes.pitch;
+      state.roll = this.#axes.roll;
+    }
+    if (this.#fire) state.fire = true;
+    if (this.#boost) state.boost = true;
+    this.#onChange?.(state);
   }
 
   #resetStick() {

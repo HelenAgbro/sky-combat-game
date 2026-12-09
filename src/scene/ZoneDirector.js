@@ -16,10 +16,8 @@
  *   the two descriptions are least alike. The terrain and the horizon band notice the new
  *   kind and rebuild themselves.
  *
- * Only the coastal zone is polished; the others are described and can be switched to, but
- * they have not been art-directed. See docs/SCENERY.md.
  */
-import { DEFAULT_ZONE_ID, getZone } from '../data/zones.js';
+import { DEFAULT_ZONE_ID, getZone, ZONES } from '../data/zones.js';
 import { blendZones } from './zoneBlend.js';
 
 /** How many times the environment map is rebuilt during one transition. */
@@ -60,7 +58,7 @@ export class ZoneDirector {
     this.#ridgePreset = preset;
 
     this.#active = zone ?? getZone(DEFAULT_ZONE_ID);
-    this.apply(this.#active, { rebuild: true });
+    this.apply(this.#active, { rebuild: false });
   }
 
   /** The zone on show. During a transition this is the blended description. */
@@ -90,14 +88,21 @@ export class ZoneDirector {
    * @returns {boolean} whether a transition started
    */
   setZone(zoneOrId, { seconds = 7 } = {}) {
-    const zone = typeof zoneOrId === 'string' ? getZone(zoneOrId) : zoneOrId;
-    if (!zone || zone.id === this.#active.id) return false;
+    const zone = typeof zoneOrId === 'string' ? ZONES.find(({ id }) => id === zoneOrId) : zoneOrId;
+    if (!zone) return false;
+    if (zone.id === (this.#to?.id ?? this.#active.id) && !(seconds === 0 && this.#to)) return false;
+    if (seconds === 0) {
+      this.#setActive(zone, true);
+      this.#to = null;
+      this.#from = null;
+      return true;
+    }
 
     // Interrupting a transition blends from what is on screen right now, not from the
     // zone that transition started at — otherwise the colours would jump.
     this.#from = this.#active;
     this.#to = zone;
-    this.#duration = Math.max(0.001, seconds);
+    this.#duration = Number.isFinite(seconds) ? Math.max(0.001, seconds) : 7;
     this.#elapsed = 0;
     this.#nextRebuild = this.#duration / ENV_REBUILDS;
     return true;
@@ -115,25 +120,24 @@ export class ZoneDirector {
     this.#elapsed = Math.min(this.#elapsed + dt, this.#duration);
     const t = this.#elapsed / this.#duration;
 
-    const rebuild = this.#elapsed >= this.#nextRebuild;
-    if (rebuild) this.#nextRebuild += this.#duration / ENV_REBUILDS;
-
-    const blended = blendZones(this.#from, this.#to, t);
-    const before = this.#active.ridge?.kind;
-    this.#active = blended;
-    if (blended.ridge?.kind !== before) this.#swaps += 1;
-
-    this.apply(blended, { rebuild });
-
     if (t >= 1) {
-      // Land exactly on the destination, so nothing is left half-blended.
-      this.#active = this.#to;
+      this.#setActive(this.#to, true);
       this.#from = null;
       this.#to = null;
-      this.apply(this.#active, { rebuild: true });
+      return true;
     }
 
+    const rebuild = this.#elapsed >= this.#nextRebuild;
+    if (rebuild) this.#nextRebuild = (Math.floor(t * ENV_REBUILDS) + 1) * this.#duration / ENV_REBUILDS;
+    this.#setActive(blendZones(this.#from, this.#to, t), rebuild);
     return true;
+  }
+
+  #setActive(zone, rebuild) {
+    if (zone.scenery?.terrain !== this.#active.scenery?.terrain
+        || zone.ridge?.kind !== this.#active.ridge?.kind) this.#swaps += 1;
+    this.#active = zone;
+    this.apply(zone, { rebuild });
   }
 
   /**
@@ -144,6 +148,7 @@ export class ZoneDirector {
    */
   apply(zone, { rebuild = true } = {}) {
     this.#sky.setZone(zone, { rebuild });
+    this.#scene.environment = this.#sky.envMap;
     this.#world.setZone(zone);
     this.#lighting.setZone(zone);
     this.#clouds.setZone(zone);

@@ -9,6 +9,8 @@ import './styles/main.css';
 import './styles/screens.css';
 import './styles/hud.css';
 import './styles/loadout.css';
+import { FlightAudio } from './audio/FlightAudio.js';
+import { RUN } from './game/config.js';
 import { Game } from './game/Game.js';
 import { STATES } from './game/GameState.js';
 import { InputManager } from './systems/InputManager.js';
@@ -32,9 +34,10 @@ const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => res
 const loading = new Loading(ui);
 const perf = new PerfReadout(ui);
 const input = new InputManager();
+const audio = new FlightAudio();
 
 function keepMenuButtonKeys(event) {
-  if (event.code === 'Space' && event.target.closest?.('.menu button, .results button')) {
+  if (event.code === 'Space' && event.target.closest?.('.menu button, .pause button, .results button')) {
     event.stopPropagation();
   }
 }
@@ -49,12 +52,14 @@ let results = null;
 let touch = null;
 let loadout = null;
 let loadoutOpener = null;
+let lowFuel = false;
 
 /** The single place that decides what the player can see. */
 function applyScreens(state) {
   const flying = state === STATES.FLYING;
   const paused = state === STATES.PAUSED;
   const finished = state === STATES.RESULTS;
+  audio.setActive(flying && !document.hidden);
 
   if (state === STATES.MENU) {
     menu?.show();
@@ -77,16 +82,33 @@ function applyScreens(state) {
   if (finished) results?.show(game.telemetry());
   else results?.hide();
 
-  // The touch controls stay up while paused: their pause button is how a touch
-  // player gets going again.
-  if (flying || paused) touch?.show();
+  // Keep the touch pause button available without flight controls covering the dialog.
+  if (flying || paused) touch?.show(paused);
   else touch?.hide();
 }
 
 function startFlight() {
   if (!game) return;
+  audio.unlock();
   if (game.state.is(STATES.PAUSED)) game.resume();
   else game.start();
+}
+
+function applySoundPreference() {
+  for (const button of ui.querySelectorAll('[data-action="sound"]')) {
+    button.hidden = !audio.available;
+    button.setAttribute('aria-pressed', String(!audio.muted));
+    button.textContent = audio.muted ? 'Sound off' : 'Sound on';
+  }
+}
+
+function toggleSound() {
+  audio.toggle();
+  applySoundPreference();
+}
+
+function syncAudioVisibility() {
+  audio.setActive(Boolean(game?.state.is(STATES.FLYING)) && !document.hidden);
 }
 
 function openLoadout(screen, opener) {
@@ -110,6 +132,7 @@ function createTouchControls() {
     onPause: () => game?.togglePause(),
   });
   touch.attach();
+  ui.classList.add('has-touch-controls');
   applyScreens(game?.state.current ?? STATES.MENU);
 }
 
@@ -145,7 +168,9 @@ async function boot() {
 
     const wantsTouch = shouldShowTouchControls(params);
 
-    menu = new MainMenu(ui, { onStart: startFlight, onLoadout: openLoadout, onPerf: () => perf.toggle() });
+    menu = new MainMenu(ui, {
+      onStart: startFlight, onLoadout: openLoadout, onPerf: () => perf.toggle(), onSound: toggleSound,
+    });
     loadout = new LoadoutScreen(ui, game.profile, {
       onBack: closeLoadout,
       onSection: (kind) => game.openLoadout(kind === 'aircraft' ? STATES.HANGAR : STATES.SHOP),
@@ -154,15 +179,17 @@ async function boot() {
     });
     hud = new HUD(ui, { showKeyHint: !wantsTouch });
     pauseScreen = new PauseScreen(ui, {
-      onResume: () => game.resume(),
+      onResume: startFlight,
+      onSound: toggleSound,
       onRestart: () => {
+        audio.unlock();
         game.resume();
         game.start();
       },
       onMenu: () => game.toMenu(),
     });
     results = new ResultsScreen(ui, {
-      onRestart: () => game.start(),
+      onRestart: startFlight,
       onLoadout: openLoadout,
       onMenu: () => game.toMenu(),
     });
@@ -170,17 +197,35 @@ async function boot() {
     if (wantsTouch) createTouchControls();
     else watchForFirstTouch();
 
-    menu.setStatus(`Quality: ${game.tier}`);
+    applySoundPreference();
+    document.addEventListener('visibilitychange', syncAudioVisibility);
     menu.setBest(game.telemetry().bestDistance);
 
     game.on('frame', (telemetry) => {
       perf.update(telemetry);
-      hud.update(telemetry);
+      if (telemetry.state === STATES.FLYING) {
+        audio.update(telemetry.throttle, game.aircraft.controller.input.boost);
+        const warning = telemetry.fuel <= RUN.fuel.lowWarning;
+        if (warning && !lowFuel) audio.cue('lowFuel');
+        lowFuel = warning;
+      } else if (telemetry.state !== STATES.PAUSED) {
+        lowFuel = false;
+      }
+      if (telemetry.state === STATES.FLYING || telemetry.state === STATES.PAUSED) {
+        hud.update(telemetry);
+      }
     });
 
     // The end of a run. `Game` emits this once, with the run's numbers frozen at the moment it
     // ended, and the summary and the menu's record are both filled from it.
+    game.combat.on('fire', (special) => audio.shot(special));
+    game.combat.on('damage', () => audio.cue('hit'));
+    game.combat.on('kill', () => audio.cue('kill'));
+    game.on('coin', () => audio.cue('coin'));
+    game.on('refuelled', () => audio.cue('fuel'));
+    game.on('powerup', () => audio.cue('powerup'));
     game.on('destroyed', (telemetry) => {
+      audio.cue('results');
       menu.setBest(telemetry.bestDistance);
     });
 
@@ -223,6 +268,8 @@ async function boot() {
       dispose: () => {
         game?.dispose();
         input.dispose();
+        audio.dispose();
+        document.removeEventListener('visibilitychange', syncAudioVisibility);
         ui.removeEventListener('keydown', keepMenuButtonKeys);
         touch?.dispose();
         hud?.dispose();

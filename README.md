@@ -4,10 +4,10 @@ A 3D aerial combat arcade game for [start.ng](https://start.ng) — third-person
 jet flight over sweeping scenery, with coins, power-ups, fuel, enemies and a public
 leaderboard ranked on distance.
 
-**Stage 8 status.** Finish a flight to bank coins from distance, enemies defeated and pickups.
-Spend them in the hangar or weapon shop, then fly with your equipped aircraft and cannon.
-The game saves the wallet, owned gear, equipped loadout and best distance in this browser.
-Scenery and audio polish and the start.ng leaderboard follow in Stages 9–10.
+**Stage 9 status.** Flights now pass through five scenery zones, with engine sound,
+combat and pickup cues, and a more compact HUD. The hangar, weapon shop and local progression
+are available from the menu and flight results. Start.ng identity and the shared leaderboard
+are planned for Stage 10.
 
 > **The aircraft is temporary artwork.** No licensed model is available yet — the obvious
 > sources were checked and none of them has a detailed fighter under a licence this project
@@ -28,6 +28,8 @@ Scenery and audio polish and the start.ng leaderboard follow in Stages 9–10.
 | Fire | `Space` | Fire button |
 | Boost | `Shift` | Boost button |
 | Pause / resume | `P` or `Escape` | Pause button |
+
+Use **Sound** in the main menu or pause screen to mute the game. The preference is saved in this browser.
 
 The throttle is automatic: the aircraft holds a cruise setting and `Shift` is the
 afterburner. Banking is what turns the aircraft — there is no separate turn key — and
@@ -141,10 +143,11 @@ the short version:
 
 ## The world
 
-The world is continuous in every direction and never accumulates scenery: it is a grid of
-cells with a fixed pool of landforms re-pointed at them as you fly, and a ring of clouds
-recycled the same way. `docs/SCENERY.md` explains the whole system, including how a second
-scenery zone would be added — it is data, not code.
+Flights start at Coastal Run and change scenery every 4 km. The route passes through
+Mountain Pass, Desert Basin, Storm Front and Sunset Patrol before returning to the coast.
+The HUD shows the current zone. The sky, fog, lighting and surface fade between zones,
+while the recycled land and horizon swap at the midpoint. Desert Basin replaces the
+water look with a dry, matte surface under layered sandstone mesas. [Scenery notes](docs/SCENERY.md)
 
 ## Visual quality
 
@@ -203,16 +206,16 @@ the result.
 ## Testing
 
 ```bash
-npm run test:unit         # 123 unit tests: flight model, state machine, quality tiers,
+npm run test:unit         # 126 unit tests: flight model, state machine, quality tiers,
                           # cloud and island layout, zone blending, collisions, the distance
                           # ramp, spawn placement, enemy patterns, the object pool, fuel, the
                           # power-up clocks, coin patterns, pickups, the odometer, the local
                           # record, assets, data
 npm run smoke             # opens dist/ in headless Chrome, flies, screenshots, fails on errors
-npm run test:acceptance   # 14 browser checks: framing at six viewport shapes, resize, the WebGL
+npm run test:acceptance   # 15 browser checks: framing at six viewport shapes, resize, the WebGL
                           # failure path, keyboard and touch, pause, smoothness, the scene's
                           # resource budget, a full zone transition, the fight, coins/fuel/
-                          # power-ups, the run lifecycle, and the loadout from purchase to reload
+                          # power-ups, replay, loadout purchases, the scenery route and audio preference
 npm test                  # all three
 ```
 
@@ -269,6 +272,7 @@ src/
   assets/             loft.js, textures.js, mergeStaticParts.js, modelRegistry.js, base64.js,
                       models/Fighter.js
   systems/            QualityManager.js, InputManager.js, controls.js
+  audio/              synthesized engine and flight cues
   ui/                 MainMenu.js, HUD.js, PauseScreen.js, ResultsScreen.js, TouchControls.js,
                       Loading.js, FatalPanel.js, PerfReadout.js
   data/               aircraft.js, enemies.js, zones.js, powerups.js, weapons.js
@@ -305,12 +309,12 @@ continuous world, **[docs/COMBAT.md](docs/COMBAT.md)** for the fight,
 | 2 | Vite + Three.js, scene, lighting, procedural Falcon, chase camera, menu | done |
 | 3 | Flight controls, banking, touch controls, flight area, engine glow | done |
 | 4 | Aircraft assets and visual quality: airframe detail, materials, afterburner, sky, clouds, land, water | done |
-| 5 | Environment generation and scenery zones: distant terrain, kinds, transitions | **done, one zone polished** |
+| 5 | Environment generation and scenery zones: distant terrain, kinds, transitions | done |
 | 6 | Enemies, projectiles, obstacles and combat | done |
 | 7 | Coins, fuel, power-ups, and the run lifecycle: distance, difficulty, pause, game over, replay | done |
-| 8 | Hangar, unlocks, weapon shop, local progression | **this build** |
-| 9 | Scenery zones art pass, audio, interface polish, optimisation | next |
-| 10 | start.ng identity, profile card, leaderboard, publish | |
+| 8 | Hangar, unlocks, weapon shop, local progression | done |
+| 9 | Scenery zones art pass, audio, interface polish, optimisation | **this build** |
+| 10 | start.ng identity, profile card, leaderboard, publish | next |
 
 ## Licence
 

@@ -9,17 +9,16 @@ import { formatDistance } from '../run/distance.js';
 export class MainMenu {
   #root;
   #element;
-  #status;
   #aircraftLine;
   #best;
 
-  constructor(root, { onStart, onLoadout, onPerf } = {}) {
+  constructor(root, { onStart, onLoadout, onPerf, onSound } = {}) {
     this.#root = root;
 
     this.#element = document.createElement('div');
     this.#element.className = 'screen menu';
     this.#element.innerHTML = `
-      <div class="menu-inner">
+      <div class="menu-inner" data-enter>
         <div class="menu-copy">
           <p class="eyebrow">start.ng</p>
           <h1 class="wordmark">SKY <span>COMBAT</span></h1>
@@ -29,18 +28,16 @@ export class MainMenu {
             <button class="btn ghost" type="button" data-action="hangar">Hangar</button>
             <button class="btn ghost" type="button" data-action="shop">Weapon shop</button>
           </div>
-          <button class="menu-perf" type="button" data-action="perf">Performance</button>
-          <p class="menu-status"></p>
           <p class="menu-best" data-role="best">No flight recorded yet</p>
-          <p class="menu-note muted">
-            Finish flights to bank coins for aircraft and weapons.
-          </p>
+          <div class="menu-utilities">
+            <button class="menu-perf" type="button" data-action="sound" aria-pressed="true">Sound on</button>
+            <button class="menu-perf" type="button" data-action="perf">Performance</button>
+          </div>
         </div>
         <p class="aircraft-line muted"></p>
       </div>
     `;
 
-    this.#status = this.#element.querySelector('.menu-status');
     this.#aircraftLine = this.#element.querySelector('.aircraft-line');
     this.#best = this.#element.querySelector('[data-role="best"]');
 
@@ -51,12 +48,8 @@ export class MainMenu {
     }
 
     this.#element.querySelector('[data-action="perf"]').addEventListener('click', () => onPerf?.());
+    this.#element.querySelector('[data-action="sound"]').addEventListener('click', () => onSound?.());
     this.#root.append(this.#element);
-  }
-
-  /** A short line of status under the buttons, used while the scene is preparing. */
-  setStatus(text) {
-    this.#status.textContent = text ?? '';
   }
 
   /**

@@ -19,7 +19,7 @@ const _right = new Vector3();
 const _blendedUp = new Vector3();
 const _desired = new Vector3();
 const _lookAt = new Vector3();
-const _velocity = new Vector3();
+const _travel = new Vector3();
 const _lookMatrix = new Matrix4();
 const _targetQuaternion = new Quaternion();
 
@@ -32,6 +32,7 @@ export class CameraController {
   #shake = 0;
   #ready = false;
   #lastFov = RENDER.fov;
+  #lastPosition = new Vector3();
 
   constructor(camera, { offset = CAMERA.offset, positionDamping = CAMERA.positionDamping, rotationDamping = CAMERA.rotationDamping } = {}) {
     this.#camera = camera;
@@ -51,6 +52,7 @@ export class CameraController {
     this.#camera.position.copy(_desired);
     this.#camera.up.copy(_blendedUp);
     this.#camera.lookAt(_lookAt);
+    this.#lastPosition.copy(aircraft.renderPosition);
     this.#ready = true;
   }
 
@@ -110,16 +112,12 @@ export class CameraController {
 
     this.#composeDesired(aircraft);
 
-    // Damping alone would leave the camera trailing the aircraft by speed/damping
-    // (about 16 m at full speed), which loses the intended framing. Adding the
-    // velocity back cancels that steady-state lag while transients still ease.
-    _velocity
-      .copy(aircraft.forward)
-      .multiplyScalar(aircraft.controller.speed / this.#positionDamping);
-    _desired.add(_velocity);
-
+    // Follow the distance actually rendered. On a long frame the simulation caps
+    // its substeps, so predicting travel from airspeed and frame time can overshoot.
+    _travel.subVectors(aircraft.renderPosition, this.#lastPosition);
+    this.#lastPosition.copy(aircraft.renderPosition);
     const positionAlpha = 1 - Math.exp(-this.#positionDamping * dt);
-    this.#camera.position.lerp(_desired, positionAlpha);
+    this.#camera.position.lerp(_desired, positionAlpha).addScaledVector(_travel, 1 - positionAlpha);
 
     // Shake decays quickly and never accumulates.
     if (this.#shake > 0.0005) {

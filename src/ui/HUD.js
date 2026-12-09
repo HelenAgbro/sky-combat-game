@@ -33,12 +33,13 @@ export class HUD {
     this.#element = document.createElement('div');
     this.#element.className = 'hud';
     this.#element.innerHTML = `
+      <div class="hud-tower">
       <div class="hud-readout">
         <div class="hud-item"><span>Speed</span><b data-field="speed">0</b><i>km/h</i></div>
         <div class="hud-item"><span>Altitude</span><b data-field="altitude">0</b><i>m</i></div>
         <div class="hud-item hud-distance" data-role="distance"><span>Distance</span><b data-field="distance">0 m</b></div>
-        <div class="hud-item hud-coins" data-role="coins"><span>Coins</span><b data-field="coins">0</b><i>collected</i></div>
-        <div class="hud-item"><span>Kills</span><b data-field="kills">0</b><i>score</i></div>
+        <div class="hud-item hud-coins" data-role="coins"><span>Coins</span><b data-field="coins">0</b></div>
+        <div class="hud-item"><span>Kills</span><b data-field="kills">0</b></div>
         <div class="hud-item hud-hull"><span>Hull</span><b data-field="hull">100</b><i>%</i></div>
         <div class="hud-fuel" data-role="fuel">
           <span>Fuel</span>
@@ -46,14 +47,19 @@ export class HUD {
           <b data-field="fuel">100</b><i>%</i>
         </div>
       </div>
-      <div class="hud-powers" data-role="powers"></div>
-      <p class="hud-warning" data-role="warning" hidden></p>
+      <div class="hud-strip">
+        <p class="hud-zone" data-field="zone" role="status"></p>
+        <div class="hud-powers" data-role="powers"></div>
+      </div>
+      <p class="hud-warning" data-role="warning" role="status" hidden></p>
+      </div>
       <div class="hud-reticle" data-role="reticle" aria-hidden="true"></div>
       <div class="hud-damage" data-role="damage" aria-hidden="true"></div>
       ${showKeyHint ? '<p class="hud-hint">W A S D or arrows to fly · Shift to boost · Space to fire · P to pause</p>' : ''}
     `;
 
     this.#fields = {
+      zone: this.#element.querySelector('[data-field="zone"]'),
       speed: this.#element.querySelector('[data-field="speed"]'),
       altitude: this.#element.querySelector('[data-field="altitude"]'),
       distance: this.#element.querySelector('[data-field="distance"]'),
@@ -85,6 +91,7 @@ export class HUD {
 
   /** @param {object} telemetry from `Game.telemetry()` */
   update(telemetry) {
+    this.#set('zone', telemetry.zoneName ?? '');
     this.#set('speed', Math.round(telemetry.speed * 3.6).toString());
     this.#set('altitude', Math.round(telemetry.altitude).toString());
 
@@ -105,9 +112,11 @@ export class HUD {
     if (this.#last.coins !== undefined && this.#last.coins !== coins) this.#pulseCoins();
     this.#set('coins', coins);
 
-    const hull = Math.max(0, Math.round(telemetry.hull ?? telemetry.hullMax ?? 100));
-    this.#set('hull', String(hull));
-    this.#updateHull(hull, telemetry.hullMax ?? 100);
+    const hullMax = telemetry.hullMax ?? 100;
+    const hull = Math.max(0, Math.round(telemetry.hull ?? hullMax));
+    const percentage = Math.round(Math.min(1, hull / hullMax) * 100);
+    this.#set('hull', String(percentage));
+    this.#updateHull(percentage);
 
     this.#updateFuel(telemetry.fuel ?? 1);
     this.#updatePowers(telemetry.powerups);
@@ -201,13 +210,13 @@ export class HUD {
 
   /** A quick flash on the coin counter, so a pickup is felt as well as counted. */
   #pulseCoins() {
-    this.#coinPulseTarget.classList.remove('is-pulse');
-    // Reading a layout property restarts the animation without a second class or a frame's
-    // wait; without it two coins a few frames apart pulse only once.
-    void this.#coinPulseTarget.offsetWidth;
-    this.#coinPulseTarget.classList.add('is-pulse');
+    const next = !this.#coinPulseTarget.classList.contains('is-pulse');
+    this.#coinPulseTarget.classList.toggle('is-pulse', next);
+    this.#coinPulseTarget.classList.toggle('is-pulse-alt', !next);
     clearTimeout(this.#coinTimer);
-    this.#coinTimer = setTimeout(() => this.#coinPulseTarget.classList.remove('is-pulse'), 320);
+    this.#coinTimer = setTimeout(() => {
+      this.#coinPulseTarget.classList.remove('is-pulse', 'is-pulse-alt');
+    }, 320);
   }
 
 
@@ -218,9 +227,9 @@ export class HUD {
    * the timer is cleared rather than stacked — two hits a tenth of a second apart should
    * read as two hits, not as one long one.
    */
-  #updateHull(hull, max) {
-    const critical = hull <= max * 0.3;
-    this.#element.classList.toggle('is-critical', critical);
+  #updateHull(hull) {
+    if (hull === this.#lastHull) return;
+    this.#element.classList.toggle('is-critical', hull <= 30);
 
     if (this.#lastHull === null) {
       this.#lastHull = hull;
@@ -267,6 +276,10 @@ export class HUD {
   }
 
   show() {
+    if (!this.#element.classList.contains('is-visible')) {
+      this.#lastHull = null;
+      delete this.#last.coins;
+    }
     this.#element.classList.add('is-visible');
   }
 

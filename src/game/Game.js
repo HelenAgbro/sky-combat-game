@@ -29,7 +29,7 @@ import { Combat } from '../combat/Combat.js';
 import { AIRCRAFT } from '../data/aircraft.js';
 import { WEAPONS } from '../data/weapons.js';
 import { flightReward, PilotProfile } from '../progression/PilotProfile.js';
-import { DEFAULT_ZONE_ID, getZone } from '../data/zones.js';
+import { DEFAULT_ZONE_ID, getZone, zoneForDistance, ZONE_LEG_METRES } from '../data/zones.js';
 import { Pickups } from '../run/Pickups.js';
 import { RunState } from '../run/RunState.js';
 import { addFuel, isFuelEmpty } from '../run/fuel.js';
@@ -80,6 +80,8 @@ export class Game {
   #loadoutVisit = 0;
   #queuedStart = null;
   #banking = false;
+  #nextZoneAt = ZONE_LEG_METRES;
+  #manualZone = false;
 
   constructor({ canvas, input = null, storage = resolveStorage() }) {
     this.canvas = canvas;
@@ -152,9 +154,8 @@ export class Game {
     this.camera = new PerspectiveCamera(RENDER.fov, this.#aspect(), RENDER.near, RENDER.far);
     this.camera.position.set(0, 430, 20);
 
-    this.sky = new Sky(this.renderer, zone);
+    this.sky = new Sky(this.renderer, zone, { environmentSize: tier === 'low' ? 128 : 256 });
     this.scene.add(this.sky.mesh);
-    this.scene.environment = this.sky.envMap;
 
     this.lighting = new Lighting(zone, this.quality.preset);
     this.scene.add(this.lighting.group);
@@ -331,6 +332,7 @@ export class Game {
       frameCount: this.frameCount,
       modelSource: this.aircraft?.source ?? 'none',
       zone: this.zones?.zone.id ?? 'none',
+      zoneName: this.zones?.zone.name ?? '',
       /** Scene budget: what the atmosphere and the land are actually costing. */
       clouds: this.clouds?.count ?? 0,
       islands: this.terrain?.placed ?? 0,
@@ -409,6 +411,9 @@ export class Game {
     }
 
     this.#summary = null;
+    this.#manualZone = false;
+    this.#nextZoneAt = ZONE_LEG_METRES;
+    this.zones.setZone(DEFAULT_ZONE_ID, { seconds: 0 });
     this.#applyLoadout(player);
     this.run?.reset();
     this.pickups?.reset();
@@ -422,14 +427,15 @@ export class Game {
    * Move to another scenery zone over `seconds`.
    *
    * The architecture for later transitions: one call, and the sky, the water, the fog, the
-   * light, the clouds and the land all cross-fade together. Only the coastal zone is
-   * polished so far — see docs/SCENERY.md.
+   * light, the clouds and the land transition together. An explicit choice holds for this flight.
    *
    * @param {string} id
    * @param {{seconds?:number}} [options]
    */
   setZone(id, options) {
-    return this.zones?.setZone(id, options) ?? false;
+    const changed = this.zones?.setZone(id, options) ?? false;
+    if (changed) this.#manualZone = true;
+    return changed;
   }
 
   /**
@@ -540,6 +546,7 @@ export class Game {
     this.aircraft.sync(this.accumulator / step);
     this.aircraft.updateEffects(dt);
 
+    if (!this.state.is(STATES.PAUSED, STATES.HANGAR, STATES.SHOP)) this.zones.update(dt);
     const focus = this.aircraft.renderPosition;
     this.sky.update(this.camera);
     this.lighting.update(this.sky.sunDirection, focus);
@@ -547,8 +554,6 @@ export class Game {
     this.clouds.update(dt, this.camera, focus, this.aircraft.forward);
     this.terrain.update(focus);
     this.ridge.update(this.camera);
-    // A zone transition, if one is running. Nothing happens on an ordinary frame.
-    this.zones.update(dt);
     this.combat.updateVisuals(dt, this.camera);
     this.pickups.updateVisuals(dt, this.camera);
     if (this.cameraOverride) this.cameraOverride(this.camera, this.aircraft);
@@ -601,14 +606,25 @@ export class Game {
 
     // Fuel is the other way a run can end. `#endRun` refuses a second ending, so arriving
     // here in the same step as a hull loss costs nothing.
-    if (isFuelEmpty(controller.fuel)) this.#endRun('fuel');
+    if (isFuelEmpty(controller.fuel)) {
+      this.#endRun('fuel');
+      return;
+    }
+
+    if (!this.#manualZone && controller.distance >= this.#nextZoneAt) {
+      this.#nextZoneAt = (Math.floor(controller.distance / ZONE_LEG_METRES) + 1) * ZONE_LEG_METRES;
+      this.zones.setZone(zoneForDistance(controller.distance));
+    }
   }
 
   /** Credit whatever the aircraft has just flown through. */
   #collectPickups(controller) {
     const taken = this.pickups.collect(controller);
 
-    if (taken.coins > 0) this.run.addCoins(taken.coins);
+    if (taken.coins > 0) {
+      this.run.addCoins(taken.coins);
+      this.emit('coin');
+    }
 
     if (taken.fuel > 0) {
       controller.fuel = addFuel(controller.fuel, taken.fuel);

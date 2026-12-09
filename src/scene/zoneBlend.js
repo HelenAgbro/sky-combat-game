@@ -57,8 +57,7 @@ export function blendZones(from, to, t) {
   const k = clamp(t, 0, 1);
 
   return {
-    // Identity follows the destination as soon as the transition starts: the player is
-    // heading somewhere, and the name should say where.
+    // The zone name changes alongside the scenery at the midpoint.
     id: k < 0.5 ? from.id : to.id,
     name: k < 0.5 ? from.name : to.name,
     description: k < 0.5 ? from.description : to.description,
@@ -80,6 +79,7 @@ export function blendZones(from, to, t) {
       roughness: blendNumber(from.sea.roughness, to.sea.roughness, k),
       metalness: blendNumber(from.sea.metalness, to.sea.metalness, k),
       waveScale: blendNumber(from.sea.waveScale, to.sea.waveScale, k),
+      dry: blendNumber(from.sea.dry ?? 0, to.sea.dry ?? 0, k),
     },
     fog: {
       color: blendHex(from.fog.color, to.fog.color, k),
@@ -99,8 +99,8 @@ export function blendZones(from, to, t) {
     },
     terrain: {
       color: blendHex(from.terrain.color, to.terrain.color, k),
-      density: blendNumber(from.terrain.density, to.terrain.density, k),
-      seedOffset: from.terrain.seedOffset,
+      density: k < 0.5 ? from.terrain.density : to.terrain.density,
+      seedOffset: k < 0.5 ? from.terrain.seedOffset : to.terrain.seedOffset,
     },
     /*
      * Geometry cannot be interpolated, so the kind flips at the midpoint — where the two

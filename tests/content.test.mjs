@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { AIRCRAFT, DEFAULT_AIRCRAFT_ID, getAircraft } from '../src/data/aircraft.js';
-import { DEFAULT_ZONE_ID, ZONES, getZone } from '../src/data/zones.js';
+import { DEFAULT_ZONE_ID, ZONES, getZone, zoneForDistance, ZONE_LEG_METRES } from '../src/data/zones.js';
 
 test('there are four distinct aircraft, all complete', () => {
   assert.equal(AIRCRAFT.length, 4);
@@ -78,4 +78,13 @@ test('there are five complete scenery zones', () => {
 
   assert.equal(new Set(ZONES.map((zone) => zone.sky.zenith)).size, 5, 'each sky is its own colour');
   assert.equal(getZone('nowhere').id, 'coastal', 'an unknown zone falls back to the coast');
+});
+
+test('the flight route visits all five skies and wraps to the coast', () => {
+  assert.equal(zoneForDistance(-1).id, DEFAULT_ZONE_ID);
+  assert.equal(zoneForDistance(NaN).id, DEFAULT_ZONE_ID);
+  assert.equal(zoneForDistance(ZONE_LEG_METRES - 0.001).id, DEFAULT_ZONE_ID);
+  assert.deepEqual(ZONES.map((_, leg) => zoneForDistance(leg * ZONE_LEG_METRES).id),
+    ZONES.map(({ id }) => id));
+  assert.equal(zoneForDistance(ZONES.length * ZONE_LEG_METRES).id, DEFAULT_ZONE_ID);
 });

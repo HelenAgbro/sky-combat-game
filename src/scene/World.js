@@ -29,6 +29,8 @@ export class World {
   #textures;
   #detail;
   #period;
+  #dry = 0;
+  #waveRate = 1;
 
   constructor(zone, preset) {
     this.#group = new Group();
@@ -37,12 +39,9 @@ export class World {
     this.#textures = createSeaTextureSet({ size: 512, seed: 11 });
     // The fine layer: short wavelengths, low amplitude, and only worth generating when
     // the tier will actually sample it.
-    this.#detail = createSeaTextureSet({
-      size: preset.waterDetail ? 256 : 128,
-      seed: 23,
-      waveScale: 0.12,
-      amplitude: 0.55,
-    });
+    this.#detail = preset.waterDetail ? createSeaTextureSet({
+      size: 256, seed: 23, waveScale: 0.12, amplitude: 0.55,
+    }) : null;
 
     // How many times the wave texture repeats across the plane. Fewer, larger
     // tiles read as ocean swell; many small tiles read as woven fabric. The repeat
@@ -54,7 +53,7 @@ export class World {
       texture.anisotropy = preset.anisotropy;
     }
     // Sampled with explicit UVs in the shader, so its own repeat stays at 1.
-    this.#detail.normalMap.anisotropy = preset.anisotropy;
+    if (this.#detail) this.#detail.normalMap.anisotropy = preset.anisotropy;
 
     this.#material = new MeshStandardMaterial({
       color: new Color(zone.sea.color),
@@ -66,13 +65,15 @@ export class World {
     });
     if (preset.waterDetail) this.#blendWaterDetail(this.#material);
 
-    const geometry = new PlaneGeometry(WORLD.seaSize, WORLD.seaSize, preset.seaSegments, preset.seaSegments);
+    // The surface is flat and the lighting detail is per pixel.
+    const geometry = new PlaneGeometry(WORLD.seaSize, WORLD.seaSize);
     geometry.rotateX(-Math.PI / 2);
 
     this.#sea = new Mesh(geometry, this.#material);
     this.#sea.name = 'sea';
     this.#sea.receiveShadow = false;
     this.#group.add(this.#sea);
+    this.setZone(zone);
   }
 
   /**
@@ -108,9 +109,13 @@ export class World {
           chunk,
           `
           vec3 swellN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
-          vec3 rippleN = texture2D( uDetailMap, vNormalMapUv * uDetailScale ).xyz * 2.0 - 1.0;
-          float detailFade = 1.0 - smoothstep( uDetailNear, uDetailFar, length( vViewPosition ) );
-          vec3 mapN = normalize( swellN * 0.62 + rippleN * 0.55 * detailFade );
+          vec3 mapN = swellN;
+          float distanceToCamera = length( vViewPosition );
+          if ( distanceToCamera < uDetailFar ) {
+            vec3 rippleN = texture2D( uDetailMap, vNormalMapUv * uDetailScale ).xyz * 2.0 - 1.0;
+            float detailFade = 1.0 - smoothstep( uDetailNear, uDetailFar, distanceToCamera );
+            mapN = normalize( swellN * 0.62 + rippleN * 0.55 * detailFade );
+          }
           mapN.xy *= normalScale;
           normal = normalize( tbn * mapN );
           `,
@@ -134,6 +139,10 @@ export class World {
     this.#material.color.set(zone.sea.color);
     this.#material.roughness = zone.sea.roughness;
     this.#material.metalness = zone.sea.metalness;
+    this.#dry = zone.sea.dry ?? 0;
+    this.#waveRate = (zone.sea.waveScale / 70) * (1 - this.#dry);
+    this.#material.normalScale.setScalar((0.11 * zone.sea.waveScale / 70) * (1 - this.#dry * 0.66));
+    this.#material.envMapIntensity = 1.05 * (1 - this.#dry * 0.82);
   }
 
   /** Keep the surface under the aircraft and drift the wave normals. */
@@ -142,15 +151,15 @@ export class World {
     this.#sea.position.z = Math.round(focus.z / this.#period) * this.#period;
 
     const offset = this.#textures.normalMap.offset;
-    offset.x = (offset.x + dt * 0.0045) % 1;
-    offset.y = (offset.y + dt * 0.009) % 1;
+    offset.x = (offset.x + dt * this.#waveRate * 0.0045) % 1;
+    offset.y = (offset.y + dt * this.#waveRate * 0.009) % 1;
   }
 
   dispose() {
     this.#sea.geometry.dispose();
     this.#material.dispose();
     for (const texture of Object.values(this.#textures)) texture.dispose();
-    for (const texture of Object.values(this.#detail)) texture.dispose();
+    for (const texture of Object.values(this.#detail ?? {})) texture.dispose();
     this.#group.clear();
   }
 }

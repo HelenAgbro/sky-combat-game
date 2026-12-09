@@ -7,6 +7,8 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { CameraController } from '../src/scene/CameraController.js';
 
 import { AircraftController, scaleFromAttributes } from '../src/aircraft/AircraftController.js';
 import { SURFACE_LIMITS, SURFACE_RATE, surfaceAngles } from '../src/aircraft/surfaces.js';
@@ -432,3 +434,31 @@ test('quality tiers spend more on the scene as they go up', () => {
 });
 
 
+
+test('a stalled frame follows rendered travel without overshooting the aircraft', () => {
+  const camera = new PerspectiveCamera(RENDER.fov, 844 / 390);
+  const rig = new CameraController(camera);
+  const aircraft = {
+    renderPosition: new Vector3(),
+    forward: new Vector3(0, 0, -1),
+    up: new Vector3(0, 1, 0),
+    right: new Vector3(1, 0, 0),
+    controller: { speed: FLIGHT.cruiseSpeed },
+  };
+  rig.snap(aircraft);
+  const initialOffset = camera.position.clone().sub(aircraft.renderPosition);
+  aircraft.renderPosition.z = -8;
+  rig.update(0.25, aircraft);
+  assert.ok(camera.position.clone().sub(aircraft.renderPosition).distanceTo(initialOffset) < 1e-9);
+});
+
+test('tall scenery leaves the flight area clear at its widest footprint', () => {
+  const field = { ...ISLAND_FIELD, density: 1, reach: 3, clearRadius: 4280, landRadius: 1560 };
+  const cells = Array.from({ length: field.maxIslands }, () => ({}));
+  const count = islandsAround({ x: 0, z: 0 }, field, cells);
+  assert.ok(count > 0);
+  assert.ok(count <= field.maxIslands);
+  for (const { x, z, scale } of cells.slice(0, count)) {
+    assert.ok(Math.hypot(x, z) >= field.clearRadius + scale * field.landRadius);
+  }
+});

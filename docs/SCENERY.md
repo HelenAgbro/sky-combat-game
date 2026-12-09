@@ -1,6 +1,6 @@
 # The world
 
-How Sky Combat builds a place to fly through, and how a second place would be added.
+How Sky Combat builds and transitions between the places on its flight route.
 
 ## The problem
 
@@ -56,7 +56,7 @@ have to be identical.
 | Distant horizon band | `scene/DistantRidge.js` | 1 draw call, one generated texture |
 | Cumulus and cirrus | `scene/Clouds.js` | 2 draw calls |
 | Land | `scene/Terrain.js` | 6–14 draw calls, no shadow casting |
-| Water | `scene/World.js` | 1 draw call, two texture samples per pixel |
+| Water and desert floor | `scene/World.js` | 1 draw call and 2 triangles. The extra normal-map sample is restricted to the near field on medium and high quality. |
 | Hazards | `combat/Obstacles.js` | 3 draw calls per hazard, up to 12 |
 | Enemies | `combat/Enemies.js` | 5 draw calls per enemy, up to 7 |
 | Shots and impacts | `combat/Projectiles.js`, `combat/Impacts.js` | 3 draw calls in total |
@@ -75,19 +75,18 @@ A zone *names* a kind; the kind carries the numbers. `scene/scenery.js` holds th
 `scene/Terrain.js` turns them into a heightfield: height, footprint, how many summits, how
 full the profile is, how jagged the outline, and the colour bands by height.
 
-| Kind | Built? | Art-directed? | Notes |
-| --- | --- | --- | --- |
-| `islands` | yes | **yes** — the coastal zone, and the one that has been flown and reviewed | Low islands: a beach, grass, a rocky crown. 190 m at the summit |
-| `mountains` | yes | no | Ridges with three summits and a much fuller profile. 1,250 m at the summit |
-| `none` | yes | yes | Open water in every direction, for a zone with no land at all |
+| Terrain kind | Treatment |
+| --- | --- |
+| `islands` | Low shores and rocky crowns. Coastal Run uses blue haze, while Sunset Patrol brings warm light and orange reflections. |
+| `mountains` | Granite ridges with a distinct snow line and a taller horizon silhouette. |
+| `mesas` | Broad tops and horizontal sandstone bands above a matte basin floor. |
+| `skerries` | Narrow dark rock beneath low clouds, with a rougher water surface. |
+| `none` | Open surface with no local land. |
 
-The ridge kinds are the same idea for the horizon band: `none`, `coast`, `peaks` and
-`dunes`.
-
-`mountains` exists to prove the architecture holds a second, very different kind. It is
-implemented and unit tested — asserted to be more than three times taller than the island
-kind, and to face upward — but it has **not** been art-directed. Saying so is more useful
-than pretending otherwise.
+Ridge kinds independently control the horizon silhouette, including softer dunes and
+sharper mountain peaks. Mountain ridges and mesas are kept outside the flight
+boundary, so the tallest scenery stays clear of the route. All zones use the same
+terrain mesh and horizon draw budgets.
 
 ## Adding a zone
 
@@ -111,25 +110,24 @@ land move together rather than snapping one at a time.
 Two things are handled specially:
 
 - **The environment map** is rebuilt six times across a transition rather than every frame.
-  A PMREM render per frame would cost more than the whole scene, and the eye reads the
-  colour change rather than the reflection.
+  The generator is reused, the previous render target is disposed when replaced, and the
+  scene uses the current map. Low quality uses a 128 px environment capture.
 - **Geometry cannot be interpolated**, so the scenery kinds flip at the midpoint, where the
   two descriptions are least alike. The terrain and the horizon band notice the new kind and
   rebuild themselves. `scene/zoneBlend.js` is the pure maths, and the unit tests assert that
   a blend is entirely the source zone at 0, entirely the destination at 1, and between the
   two in the middle.
 
-Only the coastal zone is polished. The other four have complete palettes and scenery kinds
-and can be switched to today — the acceptance test flies a full transition to the storm zone
-and back — but they have not been art-directed, and the brief for this stage was explicitly
-not to build them all yet.
+A flight starts on the coast and enters the next zone every 4 km, in the order defined in
+`data/zones.js`. The route wraps after Sunset Patrol. Pausing holds the transition in place.
+An explicit `setZone` call holds the chosen zone for that flight. The next flight resets to
+the coast. Only a cell crossing or a change of terrain layout re-places the terrain pool.
+A palette-only fade leaves those positions alone.
 
 ## What is deliberately absent
 
-- **Terrain collision.** The land is scenery around the edges of the play area, low enough
-  that the aircraft's normal altitude band clears it — but a determined dive to the floor
-  can pass through an island. Making the terrain part of the level design, with collision,
-  is a job for the zone work rather than for the world generator.
+- **Terrain collision.** Terrain is visual scenery. The flight and combat simulation
+  still use the existing flight boundaries, aircraft and hazards.
 - **Streamed tiles.** Everything is generated in code, so there is nothing to load and a
   transition is a cross-fade rather than a streamed tile set.
 - **Volumetric clouds and cloud shadows.** One shadow pass, not two.
@@ -140,5 +138,5 @@ not to build them all yet.
 
 ```bash
 npm run test:unit          # the grid, the hash, the ring and the blend maths
-npm run test:acceptance    # group 8: the resource budget; group 9: a full zone transition
+npm run test:acceptance    # groups 8–9 cover resource budgets and blending. Group 15 covers the route and audio.
 ```

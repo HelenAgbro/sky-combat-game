@@ -110,7 +110,6 @@
 }
 
 .menu-perf {
-  margin-top: 4px;
   min-height: 44px;
   padding-block: 10px;
   color: var(--muted);
@@ -125,16 +124,26 @@
   outline-offset: 2px;
 }
 
-.menu-status {
-  min-height: 18px;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
+.menu-utilities {
+  display: flex;
+  align-items: center;
+  gap: 18px;
 }
 
-/* The distance to beat, said before the flight rather than after it. */
+.menu-inner[data-enter] {
+  animation: menu-reveal 280ms ease-out both;
+}
+
+@keyframes menu-reveal {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-inner[data-enter] { animation: none; }
+}
+
 .menu-best {
-  margin-top: 2px;
+  margin-top: 16px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 700;
@@ -144,13 +153,6 @@
 
 .menu-best.is-record {
   color: #f2cf7a;
-}
-
-.menu-note {
-  margin-top: 10px;
-  max-width: 52ch;
-  font-size: 12.5px;
-  line-height: 1.6;
 }
 
 .aircraft-line {
@@ -185,7 +187,7 @@
 }
 
 .pause-note {
-  margin-top: 18px;
+  margin-top: 0;
   font-size: 12.5px;
   line-height: 1.6;
 }

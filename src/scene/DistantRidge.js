@@ -18,7 +18,6 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
-  RepeatWrapping,
 } from 'three';
 import { createRidgeTexture } from '../assets/textures.js';
 import { sceneryFor } from './scenery.js';
@@ -71,7 +70,7 @@ export class DistantRidge {
    */
   setZone(zone, preset = {}) {
     const { ridge, ridgeId } = sceneryFor(zone);
-    const height = zone.ridge?.height ?? 900;
+    const height = zone.ridge?.height ?? (440 + ridge.height * 2200);
 
     this.#material.color.set(zone.ridge?.color ?? '#8fa3b8');
     this.#material.opacity = zone.ridge?.opacity ?? 0.5;
@@ -94,6 +93,7 @@ export class DistantRidge {
       height: (preset.ridgeTextureSize ?? 512) / 4,
       layers: ridge.layers,
       jaggedness: ridge.jaggedness,
+      softness: ridge.softness,
     });
     this.#texture.repeat.set(RIDGE_REPEAT, 1);
     this.#material.map = this.#texture;

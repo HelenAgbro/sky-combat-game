@@ -19,7 +19,8 @@
  *      distance, a pause freezes every clock, one run ends once, and a replay starts clean
  *      while the local record survives it;
  *  13. renderer cleanup stops the loop and releases its resources without throwing;
- *  14. a flight funds an aircraft and weapon purchase, and its loadout survives reload.
+ *  14. a flight funds an aircraft and weapon purchase, and its loadout survives reload;
+ *  15. the distance route, audio startup, mute and pause hold.
  *
  * This is not decoration. Check 1 caught the wingtips leaving the frame on a phone while
  * the camera offset was a fixed distance; check 8 is what would catch a scene that leaks
@@ -32,6 +33,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../tools/serve.mjs';
 import { COMBAT } from '../src/game/config.js';
+import { ZONES, ZONE_LEG_METRES } from '../src/data/zones.js';
 import { formatDistance } from '../src/run/distance.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -712,8 +714,8 @@ async function main() {
     await budget.close();
 
     /*
-     * Stage 5's architecture: one call moves the whole world to another zone, and every
-     * module cross-fades together. Only the coastal zone is polished, but the machinery
+     * One call moves the world to another zone. Its atmosphere and lighting
+     * cross-fade together, and the scenery changes midway. The machinery
      * has to work for the rest of them to be data.
      */
     console.log('\n9. Does a scenery zone transition run end to end?');
@@ -1664,6 +1666,95 @@ async function main() {
     if (pilotErrors.length) problems.push(`loadout page errors: ${pilotErrors.join(', ')}`);
     console.log(`   banked ${reward.payout} coins, bought the Viper and rapid cannon, reloaded with ${reloaded.balance} coins`);
     await pilot.close();
+
+    // ---------------------------------------------------------------- Stage 9
+    console.log('\n15. Do route changes, the HUD and audio follow the flight?');
+    const route = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const routeErrors = [];
+    route.on('pageerror', (error) => routeErrors.push(error.message));
+    await route.route('https://start.ng/**', (request) => request.abort());
+    await route.addInitScript(() => {
+      const original = window.AudioContext;
+      window.audioStarts = 0;
+      window.engineLoops = 0;
+      const bufferStart = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.loop) window.engineLoops += 1;
+        else window.audioStarts += 1;
+        return bufferStart.apply(this, args);
+      };
+      window.AudioContext = new Proxy(original, {
+        construct(Target, args) {
+          window.testAudio = new Target(...args);
+          return window.testAudio;
+        },
+      });
+    });
+    await route.goto(`${base}/?touch`, { waitUntil: 'load' });
+    await route.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
+    if (await route.evaluate(() => Boolean(window.testAudio))) {
+      problems.push('the menu created audio before a user gesture');
+    }
+    await route.click('.menu [data-action="start"]');
+    await route.waitForFunction(() => window.testAudio?.state === 'running' && window.engineLoops === 1);
+    await route.keyboard.down('Space');
+    await route.waitForFunction(() => window.audioStarts > 0);
+    await route.keyboard.up('Space');
+
+    const layoutFits = await route.evaluate(() => {
+      const hud = document.querySelector('.hud-readout').getBoundingClientRect();
+      const pause = document.querySelector('.touch-pause').getBoundingClientRect();
+      return hud.right <= pause.left && document.querySelector('.hud-hull b').textContent === '100';
+    });
+    if (!layoutFits) problems.push('the phone HUD overlaps pause or reports the wrong starting hull');
+
+    for (let leg = 1; leg <= ZONES.length; leg += 1) {
+      const zone = ZONES[leg % ZONES.length];
+      await route.evaluate((distance) => { window.__sky.game.aircraft.controller.distance = distance; },
+        leg * ZONE_LEG_METRES);
+      await route.waitForFunction(() => window.__sky.game.zones.transitioning);
+      if (leg === 1) {
+        await route.keyboard.press('p');
+        const frozen = await route.evaluate(() => window.__sky.game.zones.progress);
+        await route.waitForTimeout(175);
+        if (await route.evaluate(() => window.__sky.game.zones.progress) !== frozen) {
+          problems.push('the scenery transition advanced while paused');
+        }
+        await route.click('.pause [data-action="sound"]');
+        if (await route.locator('.pause [data-action="sound"]').getAttribute('aria-pressed') !== 'false') {
+          problems.push('the pause menu did not mute sound');
+        }
+        await route.click('.pause [data-action="resume"]');
+      }
+      await route.evaluate(() => window.__sky.game.zones.update(8));
+      await route.waitForFunction((name) => document.querySelector('.hud-zone')?.textContent === name,
+        zone.name);
+      const expected = await route.evaluate(() => {
+        const { scene, sky, zones, world } = window.__sky.game;
+        return {
+          terrain: zones.zone.scenery.terrain,
+          dry: world.surface.material.envMapIntensity < 0.3,
+          environment: Boolean(sky.envMap && sky.envMap === scene.environment),
+          surfaceTriangles: world.surface.geometry.index.count / 3,
+        };
+      });
+      if (expected.terrain !== zone.scenery.terrain || expected.dry !== (zone.id === 'desert')
+          || !expected.environment || expected.surfaceTriangles !== 2) {
+        problems.push(`the ${zone.name} scenery, reflections or surface budget did not match`);
+      }
+    }
+    await route.reload({ waitUntil: 'load' });
+    await route.waitForFunction(() => window.__sky?.ready, null, { timeout: 60000 });
+    if (await route.locator('.menu [data-action="sound"]').getAttribute('aria-pressed') !== 'false') {
+      problems.push('the mute preference did not survive reload');
+    }
+    await route.click('.menu [data-action="start"]');
+    if (await route.evaluate(() => Boolean(window.testAudio))) {
+      problems.push('muted flight started an audio context');
+    }
+    if (routeErrors.length) problems.push(`Stage 9 page errors: ${routeErrors.join(', ')}`);
+    console.log('   all five skies visited, route held in pause, sound preference survived reload');
+    await route.close();
 
     console.log(`\n${problems.length === 0 ? 'ALL CHECKS PASSED' : `${problems.length} PROBLEM(S):`}`);
     for (const problem of problems) console.log(`   - ${problem}`);

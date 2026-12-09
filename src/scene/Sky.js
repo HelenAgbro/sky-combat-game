@@ -75,16 +75,18 @@ const FRAGMENT_SHADER = /* glsl */ `
 const DOME_RADIUS = 6000;
 
 export class Sky {
-  #renderer;
   #material;
   #mesh;
   #geometry;
-  #envMap = null;
+  #environment = null;
+  #generator;
+  #capture = new Scene();
+  #environmentSize;
   #sunDirection = new Vector3(0, 0.4, 0.9);
-  #zone;
 
-  constructor(renderer, zone) {
-    this.#renderer = renderer;
+  constructor(renderer, zone, { environmentSize = 256 } = {}) {
+    this.#generator = new PMREMGenerator(renderer);
+    this.#environmentSize = environmentSize;
 
     this.#material = new ShaderMaterial({
       vertexShader: VERTEX_SHADER,
@@ -109,6 +111,9 @@ export class Sky {
     this.#mesh.renderOrder = -1000;
     this.#mesh.name = 'sky';
 
+    const dome = new Mesh(this.#geometry, this.#material);
+    dome.frustumCulled = false;
+    this.#capture.add(dome);
     this.setZone(zone);
   }
 
@@ -123,7 +128,7 @@ export class Sky {
 
   /** The environment map used for reflections on every material in the scene. */
   get envMap() {
-    return this.#envMap;
+    return this.#environment?.texture ?? null;
   }
 
   /**
@@ -136,7 +141,6 @@ export class Sky {
    *   it a handful of times across the transition instead.
    */
   setZone(zone, { rebuild = true } = {}) {
-    this.#zone = zone;
     const uniforms = this.#material.uniforms;
     uniforms.uZenith.value.set(zone.sky.zenith);
     uniforms.uHorizon.value.set(zone.sky.horizon);
@@ -159,23 +163,14 @@ export class Sky {
 
   /** Render the dome into a pre-filtered environment map for reflections. */
   #buildEnvironment() {
-    const previous = this.#envMap;
-    const generator = new PMREMGenerator(this.#renderer);
-    const scene = new Scene();
-    const dome = new Mesh(this.#geometry, this.#material);
-    dome.frustumCulled = false;
-    scene.add(dome);
-
+    const previous = this.#environment;
     try {
-      const target = generator.fromScene(scene, 0, 0.1, 1000);
-      this.#envMap = target.texture;
-    } catch (error) {
-      console.warn('[SkyCombat] could not build the environment map; reflections are disabled.', error);
-      this.#envMap = null;
-    } finally {
-      generator.dispose();
-      scene.remove(dome);
+      this.#environment = this.#generator.fromScene(this.#capture, 0, 0.1, 1000, {
+        size: this.#environmentSize,
+      });
       previous?.dispose();
+    } catch (error) {
+      console.warn('[SkyCombat] could not update the environment map.', error);
     }
   }
 
@@ -187,7 +182,9 @@ export class Sky {
   dispose() {
     this.#geometry.dispose();
     this.#material.dispose();
-    this.#envMap?.dispose();
-    this.#envMap = null;
+    this.#environment?.dispose();
+    this.#environment = null;
+    this.#generator.dispose();
+    this.#capture.clear();
   }
 }

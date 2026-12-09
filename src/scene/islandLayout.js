@@ -62,6 +62,11 @@ export function islandForCell(cx, cz, field = ISLAND_FIELD, out = {}) {
   out.x = cx * size + (cellHash(cx, cz, seed + 11) - 0.5) * size * 0.62;
   out.z = cz * size + (cellHash(cx, cz, seed + 23) - 0.5) * size * 0.62;
   out.scale = 0.72 + cellHash(cx, cz, seed + 37) * 1.15;
+  if (out.present && field.clearRadius) {
+    // The largest landforms sit beyond the flight boundary, including their footprint.
+    const clearance = field.clearRadius + out.scale * field.landRadius;
+    out.present = out.x ** 2 + out.z ** 2 >= clearance ** 2;
+  }
   out.rotation = cellHash(cx, cz, seed + 53) * Math.PI * 2;
   out.shape = Math.floor(cellHash(cx, cz, seed + 71) * 8) % 8;
   return out;

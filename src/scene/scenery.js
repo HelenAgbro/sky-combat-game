@@ -6,12 +6,6 @@
  * what makes a new zone data rather than code: adding a volcanic archipelago means adding
  * an entry here and pointing a zone at it, with no change to the scene.
  *
- * Two kinds are built and one is polished:
- *
- * - `islands` is the coastal zone, and is the one that has been flown and reviewed;
- * - `mountains` exists to prove the architecture holds a second, very different kind —
- *   it is implemented and unit tested, but it has not been art-directed;
- * - `none` is open water, for a zone that should have no land at all.
  */
 
 /** How a heightfield falls away from its summit, and how jagged its outline is. */
@@ -70,9 +64,10 @@ export const TERRAIN_KINDS = Object.freeze({
     ],
   }),
 
-  /** High, jagged ridges: the mountain zone. Implemented, not yet art-directed. */
+  /** High granite ridges with a cool rock band and a clear snow line. */
   mountains: Object.freeze({
     height: 1250,
+    outsideFlightArea: true,
     radius: 1000,
     rings: 10,
     segments: 26,
@@ -91,10 +86,52 @@ export const TERRAIN_KINDS = Object.freeze({
     sink: 14,
     bands: [
       [0.03, 0.6, 0.58, 0.52],
-      [0.22, 0.32, 0.38, 0.3],
-      [0.62, 0.44, 0.43, 0.44],
-      [1, 0.9, 0.92, 0.96],
+      [0.27, 0.31, 0.39, 0.35],
+      [0.65, 0.43, 0.49, 0.54],
+      [0.76, 0.72, 0.79, 0.85],
+      [1, 0.94, 0.97, 1],
     ],
+  }),
+  mesas: Object.freeze({
+    height: 560,
+    outsideFlightArea: true,
+    radius: 880,
+    rings: 13,
+    segments: 24,
+    density: 0.57,
+    fullness: 1.8,
+    terrace: 0.55,
+    taper: 0.12,
+    peaks: 1,
+    peakSpread: 1,
+    wobble: [[3, 0.13], [5, 0.08]],
+    squash: [0.75, 1.27],
+    peakScale: [0.75, 1.22],
+    sink: 10,
+    bands: [
+      [0.1, 0.83, 0.65, 0.45],
+      [0.34, 0.72, 0.38, 0.22],
+      [0.48, 0.92, 0.65, 0.39],
+      [0.65, 0.62, 0.30, 0.19],
+      [0.8, 0.82, 0.47, 0.28],
+      [1, 0.92, 0.66, 0.43],
+    ],
+  }),
+  skerries: Object.freeze({
+    height: 230,
+    radius: 560,
+    rings: 8,
+    segments: 24,
+    density: 0.58,
+    fullness: 2.2,
+    taper: 0.45,
+    peaks: 3,
+    peakSpread: 0.65,
+    wobble: [[3, 0.23], [7, 0.14], [11, 0.09]],
+    squash: [0.52, 0.83],
+    peakScale: [0.82, 1.2],
+    sink: 12,
+    bands: [[0.05, 0.61, 0.69, 0.72], [0.38, 0.26, 0.29, 0.34], [1, 0.45, 0.49, 0.52]],
   }),
 });
 
@@ -108,7 +145,8 @@ export const RIDGE_KINDS = Object.freeze({
   none: Object.freeze({ layers: 0, height: 0, jaggedness: 0, softness: 1 }),
   coast: Object.freeze({ layers: 3, height: 0.17, jaggedness: 0.45, softness: 1.4 }),
   peaks: Object.freeze({ layers: 4, height: 0.36, jaggedness: 0.85, softness: 0.9 }),
-  dunes: Object.freeze({ layers: 2, height: 0.1, jaggedness: 0.2, softness: 2.2 }),
+  dunes: Object.freeze({ layers: 3, height: 0.13, jaggedness: 0.17, softness: 2.2 }),
+  squall: Object.freeze({ layers: 3, height: 0.21, jaggedness: 0.73, softness: 1.15 }),
 });
 
 /**

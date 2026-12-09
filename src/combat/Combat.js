@@ -271,6 +271,7 @@ export class Combat {
     // The round keeps the power it was fired with, even if the power-up expires while it is
     // still in the air. Ammunition is loaded at the muzzle, not at the target.
     shot.damageScale = this.#damageScale * (this.#weapon?.damageScale ?? 1);
+    this.#emit('fire', this.#specialAmmo);
 
     this.#impacts.spawn(_origin, {
       size: this.#specialAmmo ? 3.4 : 2.2,

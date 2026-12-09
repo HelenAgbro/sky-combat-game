@@ -25,7 +25,6 @@ export const PRESETS = Object.freeze({
     shadowMapSize: 512,
     antialias: false,
     maxPixelRatio: 1,
-    seaSegments: 16,
     seaRepeat: 6,
     anisotropy: 1,
     /** Distance-faded fine ripple on the water: one extra texture sample per pixel. */
@@ -54,7 +53,6 @@ export const PRESETS = Object.freeze({
     shadowMapSize: 1024,
     antialias: true,
     maxPixelRatio: 1.5,
-    seaSegments: 32,
     seaRepeat: 9,
     anisotropy: 4,
     waterDetail: true,
@@ -76,7 +74,6 @@ export const PRESETS = Object.freeze({
     shadowMapSize: 2048,
     antialias: true,
     maxPixelRatio: 2,
-    seaSegments: 48,
     seaRepeat: 12,
     anisotropy: 8,
     waterDetail: true,

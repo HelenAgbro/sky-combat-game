@@ -572,6 +572,7 @@ export function createRidgeTexture({
   height = 256,
   layers = 3,
   jaggedness = 0.45,
+  softness = 1.4,
   seed = 17,
 } = {}) {
   const random = seededRandom(seed);
@@ -604,7 +605,8 @@ export function createRidgeTexture({
       for (const harmonic of harmonics) {
         sum += harmonic.a * Math.sin(t * Math.PI * 2 * harmonic.k + harmonic.p);
       }
-      context.lineTo(x, baseY - (Math.max(0, sum) / 1.6) * peak);
+      const profile = Math.max(0, sum) / 1.6;
+      context.lineTo(x, baseY - profile ** softness * peak);
     }
     context.lineTo(size, height);
     context.closePath();

@@ -80,7 +80,6 @@ export const WORLD = {
    * horizon is a true straight line rather than the curve of a finite plane.
    */
   seaSize: 40000,
-  seaSegments: 48,
   /** The aircraft is kept inside this box; it wraps back to the centre rather than flying forever. */
   wrapRadius: 4200,
 };
